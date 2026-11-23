@@ -1,0 +1,28 @@
+pluginManagement {
+    plugins {
+        id 'com.android.application' version '9.3.2'
+        id 'org.springframework.boot' version '4.0.10'
+    }
+    repositories {
+        gradlePluginPortal()
+        mavenCentral()
+        google()
+    }
+}
+
+dependencyResolutionManagement {
+    repositories {
+        mavenCentral()
+        google()
+    }
+}
+
+rootProject.name = 'offline-crdt-whiteboard'
+include 'crdt-core'
+
+// 同伴的模块在各自分支开发。合并其构建文件后，根工程自动纳入对应模块。
+['android-app', 'sync-server'].each { moduleName ->
+    if (file("${moduleName}/build.gradle").isFile() || file("${moduleName}/build.gradle.kts").isFile()) {
+        include moduleName
+    }
+}
