@@ -21,3 +21,10 @@ java -jar sync-server/build/libs/sync-server-0.1.0-SNAPSHOT.jar --spring.profile
 探活地址是 `http://127.0.0.1:8080/healthz`。开发回显地址是 `ws://127.0.0.1:8080/ws/board`。同一局域网进行真机检查时，省略回环地址参数并把两台手机的服务地址设为电脑的局域网 IP。
 
 准备 MySQL 时，将 `.env.example` 复制为 `.env`，填写数据库普通用户和 root 密码，然后运行 `docker compose up -d mysql`。运行数据库模式的服务时，另在 Java 进程的环境中设置 `WHITEBOARD_DB_PASSWORD`。若修改数据库名、端口或用户，同步设置 `WHITEBOARD_DB_URL` 和 `WHITEBOARD_DB_USER`。
+
+## 2026-11-23 · MySQL 8.4 启动验证
+
+- 在 WSL 中启动临时的 MySQL Community Server 8.4.9，用专用普通账号和空数据库验证服务端默认配置。Spring Boot 建立 JDBC 连接，Flyway 创建迁移历史表，`GET /healthz` 返回 HTTP 200。
+- 默认配置下对 `/ws/board` 发起 WebSocket 升级，收到 HTTP 404。开发回显需要显式启用 `dev-echo`。
+- Spring Boot 管理的 Flyway 11.14.1 对 MySQL 8.4 打出版本验证提示。服务仍正常启动。业务表的 V1 迁移脚本还未接入，迁移和回滚需要用正式脚本复测。
+- 本机的 Compose 配置已通过语法与变量校验。容器启动、数据卷重启恢复和两台 Android 真机访问仍待验收。
