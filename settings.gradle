@@ -1,8 +1,12 @@
 pluginManagement {
+    plugins {
+        id 'com.android.application' version '9.3.2'
+        id 'org.springframework.boot' version '4.0.10'
+    }
     repositories {
         gradlePluginPortal()
-        google()
         mavenCentral()
+        google()
     }
 }
 
