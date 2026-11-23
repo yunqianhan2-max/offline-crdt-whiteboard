@@ -1,0 +1,212 @@
+package cn.edu.btbu.whiteboard.ui;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RectF;
+import android.util.AttributeSet;
+import android.util.TypedValue;
+import android.view.MotionEvent;
+import android.view.View;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+import cn.edu.btbu.whiteboard.R;
+import cn.edu.btbu.whiteboard.core.InkPoint;
+import cn.edu.btbu.whiteboard.core.InkStroke;
+
+/** 在等比显示的 1000 × 1000 逻辑画布上预览手势，抬笔后提交整笔。 */
+public final class LocalInkView extends View {
+    interface StrokeListener {
+        void onFinished(List<InkPoint> points, int color, float width);
+    }
+
+    private static final float PEN_WIDTH = 6f;
+    private final RectF paper = new RectF();
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final List<Path> finishedPaths = new ArrayList<>();
+    private final List<InkPoint> draft = new ArrayList<>();
+    private final Path draftPath = new Path();
+    private final int inkColor;
+    private final int paperColor;
+    private final int borderColor;
+    private final int hintColor;
+    private final float hintSize;
+    private final String emptyHint;
+    private List<InkStroke> strokes = Collections.emptyList();
+    private StrokeListener listener;
+    private int pointerId = MotionEvent.INVALID_POINTER_ID;
+
+    public LocalInkView(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        inkColor = context.getColor(R.color.ink);
+        paperColor = context.getColor(R.color.paper);
+        borderColor = context.getColor(R.color.paper_edge);
+        hintColor = context.getColor(R.color.secondary_text);
+        emptyHint = context.getString(R.string.empty_board_hint);
+        hintSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 15,
+                getResources().getDisplayMetrics());
+        paint.setStrokeCap(Paint.Cap.ROUND);
+        paint.setStrokeJoin(Paint.Join.ROUND);
+    }
+
+    void setOnStrokeFinished(StrokeListener listener) {
+        this.listener = listener;
+    }
+
+    void setStrokes(List<InkStroke> visible) {
+        strokes = visible;
+        finishedPaths.clear();
+        for (InkStroke stroke : strokes) {
+            Path path = new Path();
+            List<InkPoint> points = stroke.getPoints();
+            path.moveTo(points.get(0).getX(), points.get(0).getY());
+            for (int i = 1; i < points.size(); i++) {
+                path.lineTo(points.get(i).getX(), points.get(i).getY());
+            }
+            finishedPaths.add(path);
+        }
+        invalidate();
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        float side = Math.min(w, h);
+        float left = (w - side) / 2f;
+        float top = (h - side) / 2f;
+        paper.set(left, top, left + side, top + side);
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        if (paper.isEmpty()) {
+            return;
+        }
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(paperColor);
+        canvas.drawRect(paper, paint);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setColor(borderColor);
+        paint.setStrokeWidth(getResources().getDisplayMetrics().density);
+        canvas.drawRect(paper, paint);
+
+        if (strokes.isEmpty() && draft.isEmpty()) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(hintColor);
+            paint.setTextSize(hintSize);
+            paint.setTextAlign(Paint.Align.CENTER);
+            float baseline = paper.centerY() - (paint.descent() + paint.ascent()) / 2f;
+            canvas.drawText(emptyHint, paper.centerX(), baseline, paint);
+            return;
+        }
+
+        canvas.save();
+        canvas.clipRect(paper);
+        canvas.translate(paper.left, paper.top);
+        float scale = paper.width() / InkPoint.CANVAS_SIZE;
+        canvas.scale(scale, scale);
+        for (int i = 0; i < strokes.size(); i++) {
+            InkStroke stroke = strokes.get(i);
+            drawInk(canvas, stroke.getPoints(), finishedPaths.get(i), stroke.getColorArgb(), stroke.getWidth());
+        }
+        if (!draft.isEmpty()) {
+            drawInk(canvas, draft, draftPath, inkColor, PEN_WIDTH);
+        }
+        canvas.restore();
+    }
+
+    private void drawInk(Canvas canvas, List<InkPoint> points, Path path, int color, float width) {
+        paint.setColor(color);
+        if (points.size() == 1) {
+            InkPoint dot = points.get(0);
+            paint.setStyle(Paint.Style.FILL);
+            canvas.drawCircle(dot.getX(), dot.getY(), width / 2f, paint);
+        } else {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(width);
+            canvas.drawPath(path, paint);
+        }
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent event) {
+        switch (event.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                if (!paper.contains(event.getX(), event.getY())) {
+                    return false;
+                }
+                resetDraft();
+                pointerId = event.getPointerId(0);
+                addPoint(event.getX(), event.getY());
+                break;
+            case MotionEvent.ACTION_MOVE:
+            case MotionEvent.ACTION_UP:
+                int index = event.findPointerIndex(pointerId);
+                if (index < 0) {
+                    resetDraft();
+                    break;
+                }
+                for (int i = 0; i < event.getHistorySize(); i++) {
+                    addPoint(event.getHistoricalX(index, i), event.getHistoricalY(index, i));
+                }
+                addPoint(event.getX(index), event.getY(index));
+                if (event.getActionMasked() == MotionEvent.ACTION_UP) {
+                    if (listener != null) {
+                        listener.onFinished(new ArrayList<>(draft), inkColor, PEN_WIDTH);
+                    }
+                    if (draft.size() == 1) {
+                        performClick();
+                    }
+                    resetDraft();
+                }
+                break;
+            case MotionEvent.ACTION_POINTER_UP:
+                if (event.getPointerId(event.getActionIndex()) == pointerId) {
+                    resetDraft();
+                }
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                resetDraft();
+                break;
+            default:
+                break;
+        }
+        invalidate();
+        return true;
+    }
+
+    private void addPoint(float x, float y) {
+        int logicalX = coordinate(x - paper.left);
+        int logicalY = coordinate(y - paper.top);
+        InkPoint point = new InkPoint(logicalX, logicalY);
+        if (draft.isEmpty()) {
+            draftPath.moveTo(logicalX, logicalY);
+        } else if (point.equals(draft.get(draft.size() - 1))) {
+            return;
+        } else {
+            draftPath.lineTo(logicalX, logicalY);
+        }
+        draft.add(point);
+    }
+
+    private int coordinate(float offset) {
+        int value = Math.round(offset * InkPoint.CANVAS_SIZE / paper.width());
+        return Math.max(0, Math.min(InkPoint.CANVAS_SIZE, value));
+    }
+
+    private void resetDraft() {
+        pointerId = MotionEvent.INVALID_POINTER_ID;
+        draft.clear();
+        draftPath.rewind();
+    }
+
+    @Override
+    public boolean performClick() {
+        super.performClick();
+        return true;
+    }
+}
