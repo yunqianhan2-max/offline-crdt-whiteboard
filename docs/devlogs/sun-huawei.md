@@ -1,0 +1,23 @@
+# 孙华为 · 服务端开发日志
+
+## 2026-11-23 · 服务骨架、探活与回显
+
+- 建立独立可构建的 `sync-server`。小组根工程合入时可将它作为同名子模块纳入。
+- 提供 `GET /healthz`。开发联调启用 `dev-echo`，在 `/ws/board` 回显收到的文本，方便客户端先检查握手和消息收发。
+- 提供 MySQL 8.4 的 Compose 配置、持久卷、健康检查和环境变量示例。MySQL 端口在宿主机上绑定到回环地址。
+- 本机实测 JAR 启动、探活返回 HTTP 200 和 `{"status":"UP"}`，以及 WebSocket 原样返回含中文的 JSON。两项 JUnit 集成测试通过，Compose 配置通过 `config --quiet`。
+- Windows 中文工作目录下，当前 Gradle 9.6.0 的测试进程找不到已编译的类。相同源码在英文路径复跑通过，保留原工作目录、将构建输出改到英文路径复跑也通过。
+- 仍待核对 MySQL 容器实际启动及数据卷恢复、两台 Android 真机连通。小组仓库当前还没有正式消息协议和共享 CRDT 模块，等它们合入后继续接房间接口与正式同步。
+
+### 本机复现
+
+在仓库根目录，用 JDK 17 或更高版本和 Gradle 8.14 或 9.x 运行以下命令。如果当前 Windows 路径遇到上面的测试加载问题，可以用英文路径检出后复跑。
+
+```text
+gradle -p sync-server bootJar integrationTest
+java -jar sync-server/build/libs/sync-server-0.1.0-SNAPSHOT.jar --spring.profiles.active=dev-echo --server.address=127.0.0.1
+```
+
+探活地址是 `http://127.0.0.1:8080/healthz`。开发回显地址是 `ws://127.0.0.1:8080/ws/board`。同一局域网进行真机检查时，省略回环地址参数并把两台手机的服务地址设为电脑的局域网 IP。
+
+准备 MySQL 时，将 `.env.example` 复制为 `.env`，填写数据库普通用户和 root 密码，然后运行 `docker compose up -d mysql`。运行数据库模式的服务时，另在 Java 进程的环境中设置 `WHITEBOARD_DB_PASSWORD`。若修改数据库名、端口或用户，同步设置 `WHITEBOARD_DB_URL` 和 `WHITEBOARD_DB_USER`。

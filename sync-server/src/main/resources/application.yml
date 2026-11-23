@@ -1,0 +1,13 @@
+server:
+  address: ${WHITEBOARD_BIND_ADDRESS:0.0.0.0}
+  port: ${WHITEBOARD_PORT:8080}
+
+spring:
+  application:
+    name: whiteboard-sync-server
+  datasource:
+    url: ${WHITEBOARD_DB_URL:jdbc:mysql://127.0.0.1:3306/whiteboard}
+    username: ${WHITEBOARD_DB_USER:whiteboard}
+    password: ${WHITEBOARD_DB_PASSWORD}
+  flyway:
+    enabled: true
