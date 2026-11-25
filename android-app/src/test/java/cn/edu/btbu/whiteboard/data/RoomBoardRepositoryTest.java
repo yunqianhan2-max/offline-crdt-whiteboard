@@ -9,6 +9,10 @@ import static org.junit.Assert.assertTrue;
 import androidx.arch.core.executor.ArchTaskExecutor;
 import androidx.arch.core.executor.TaskExecutor;
 
+import cn.edu.btbu.whiteboard.core.InkDelta;
+import cn.edu.btbu.whiteboard.core.InkPoint;
+import cn.edu.btbu.whiteboard.core.InkStroke;
+import cn.edu.btbu.whiteboard.data.db.OutboxEntity;
 import cn.edu.btbu.whiteboard.data.memory.PreviewPayloadHasher;
 import cn.edu.btbu.whiteboard.data.model.AckMessage;
 import cn.edu.btbu.whiteboard.data.model.AckResult;
@@ -19,6 +23,7 @@ import cn.edu.btbu.whiteboard.data.model.PendingStroke;
 import cn.edu.btbu.whiteboard.data.model.RejectMessage;
 import cn.edu.btbu.whiteboard.data.model.RejectResult;
 import cn.edu.btbu.whiteboard.data.model.RoomSnapshot;
+import cn.edu.btbu.whiteboard.data.model.Stroke;
 import cn.edu.btbu.whiteboard.data.model.SubmitResult;
 
 import org.junit.After;
@@ -26,6 +31,7 @@ import org.junit.Before;
 import org.junit.Test;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.AbstractExecutorService;
@@ -36,7 +42,7 @@ import java.util.concurrent.atomic.AtomicReference;
 /**
  * 张12 的单元测试：用 {@link FakeBoardDao} 在 JVM 上验证 Room 实现的三条事务边界。
  *
- * <p>覆盖：占号与 opId 生成、ACK 幂等与 hash 校验、REJECT 进草稿、SNAPSHOT 置初始化并保留 Outbox、
+ * <p>覆盖：占号与 opId 生成、ACK 幂等与房间/操作匹配、REJECT 进草稿、SNAPSHOT 置初始化并保留 Outbox、
  * ERASE 分批、远端增量去重、落库失败上报。</p>
  *
  * <p>说明：假 DAO 没有真正的事务回滚能力，回滚本身由 {@code RoomTransactionTest}（真 Room）验证；
@@ -120,13 +126,12 @@ public class RoomBoardRepositoryTest {
         openInitializedRoom();
         SubmitResult submitted = submit(PendingStroke.dotOf(5f, 5f));
         String opId = submitted.opIds().get(0);
-        String hash = pendingHash(opId);
         repository.reportConnectionState(ConnectionState.READY);
 
-        assertEquals(AckResult.CONFIRMED, repository.handleAck(new AckMessage(ROOM, opId, hash)));
+        assertEquals(AckResult.CONFIRMED, repository.handleAck(new AckMessage(ROOM, opId)));
         assertEquals("ACK 后待发必须清空", 0, dao.outboxCount(ROOM));
         assertEquals(1, dao.strokeCount(ROOM));
-        assertEquals(AckResult.DUPLICATE, repository.handleAck(new AckMessage(ROOM, opId, hash)));
+        assertEquals(AckResult.DUPLICATE, repository.handleAck(new AckMessage(ROOM, opId)));
         assertEquals("重复 ACK 不能再插一笔", 1, dao.strokeCount(ROOM));
         assertTrue(repository.observeRoom(ROOM).getValue().isFullySynced());
     }
@@ -144,12 +149,15 @@ public class RoomBoardRepositoryTest {
     }
 
     @Test
-    public void ackWithWrongHash_keepsPending() {
+    public void ackWithWrongRoomOrOperation_keepsPending() {
         openInitializedRoom();
         SubmitResult submitted = submit(PendingStroke.dotOf(5f, 5f));
+        String opId = submitted.opIds().get(0);
 
-        assertEquals(AckResult.HASH_MISMATCH,
-                repository.handleAck(new AckMessage(ROOM, submitted.opIds().get(0), "deadbeef")));
+        assertNotEquals(AckResult.CONFIRMED,
+                repository.handleAck(new AckMessage("other-room", opId)));
+        assertNotEquals(AckResult.CONFIRMED,
+                repository.handleAck(new AckMessage(ROOM, BoardLimits.opId(repository.deviceId(), 99L))));
         assertEquals(1, dao.outboxCount(ROOM));
         assertEquals(0, dao.strokeCount(ROOM));
     }
@@ -158,12 +166,60 @@ public class RoomBoardRepositoryTest {
     public void ackStorageFailure_reportsFailureAndKeepsPending() {
         openInitializedRoom();
         SubmitResult submitted = submit(PendingStroke.dotOf(5f, 5f));
-        String hash = pendingHash(submitted.opIds().get(0));
 
         dao.failNextWrite = true;
         assertEquals(AckResult.STORAGE_FAILED,
-                repository.handleAck(new AckMessage(ROOM, submitted.opIds().get(0), hash)));
+                repository.handleAck(new AckMessage(ROOM, submitted.opIds().get(0))));
         assertEquals("落库失败不能把待发删掉", 1, dao.outboxCount(ROOM));
+    }
+
+    @Test
+    public void legacyPendingStrokeAndErase_upgradeTogetherBeforeReplay() {
+        openInitializedRoom();
+        String device = repository.deviceId();
+        String addOpId = BoardLimits.opId(device, 1L);
+        String eraseOpId = BoardLimits.opId(device, 2L);
+        String validTarget = "00000000-0000-4000-8000-000000000102";
+        PendingStroke dot = PendingStroke.dotOf(5f, 5f);
+        Stroke oldStroke = new Stroke(addOpId, device, 1L, dot.color(), dot.width(), dot.points());
+        OutboxEntity oldAdd = OutboxEntity.from(
+                BoardUpdate.add(ROOM, addOpId, 1L, oldStroke, "old-add-hash"), 123L);
+        oldAdd.retryCount = 2;
+        oldAdd.nextRetryAt = 456L;
+        dao.upsertOutbox(oldAdd);
+        dao.upsertOutbox(OutboxEntity.from(
+                BoardUpdate.erase(ROOM, eraseOpId, 2L, Arrays.asList(addOpId, validTarget),
+                        "old-erase-hash"), 124L));
+
+        List<BoardUpdate> queued = repository.observeOutbox(ROOM).getValue();
+        assertEquals(2, queued.size());
+        BoardUpdate add = queued.get(0);
+        BoardUpdate erase = queued.get(1);
+        String newId = add.stroke().strokeId();
+        assertNotEquals(addOpId, newId);
+        InkStroke sharedStroke = new InkStroke(newId, device, 1L, dot.color(), dot.width(),
+                Collections.singletonList(new InkPoint(5, 5)));
+        assertEquals(addOpId, InkDelta.add(ROOM, sharedStroke).getOpId());
+        assertEquals(eraseOpId, InkDelta.erase(ROOM, device, 2L, erase.erasedStrokeIds()).getOpId());
+        assertEquals(2, erase.erasedCount());
+        assertTrue(erase.erasedStrokeIds().contains(newId));
+        assertTrue(erase.erasedStrokeIds().contains(validTarget));
+        assertEquals(dot.points(), add.stroke().points());
+        OutboxEntity storedAdd = dao.findOutbox(ROOM, addOpId);
+        assertEquals(add, storedAdd.toBoardUpdate());
+        assertEquals(erase, dao.findOutbox(ROOM, eraseOpId).toBoardUpdate());
+        assertNotEquals("old-add-hash", storedAdd.payloadHash);
+        assertEquals(123L, storedAdd.createdAt);
+        assertEquals(2, storedAdd.retryCount);
+        assertEquals(456L, storedAdd.nextRetryAt);
+
+        repository.closeRoom();
+        repository.openRoom(ROOM);
+        assertEquals(queued, repository.observeOutbox(ROOM).getValue());
+        assertEquals(AckResult.CONFIRMED, repository.handleAck(new AckMessage(ROOM, addOpId)));
+        assertEquals(AckResult.CONFIRMED, repository.handleAck(new AckMessage(ROOM, eraseOpId)));
+        assertEquals(0, dao.outboxCount(ROOM));
+        assertEquals(0, repository.observeBoard(ROOM).getValue().strokeCount());
     }
 
     @Test
@@ -191,7 +247,7 @@ public class RoomBoardRepositoryTest {
             String opId = result.opIds().get(0);
             // 擦除按 strokeId 定位，不能拿 opId（协议见 docs/fixtures/erase-strokes.json）
             String strokeId = strokeIdFor(opId);
-            repository.handleAck(new AckMessage(ROOM, opId, pendingHash(opId)));
+            repository.handleAck(new AckMessage(ROOM, opId));
             strokeIds.add(strokeId);
         }
         assertEquals(3, repository.observeBoard(ROOM).getValue().strokeCount());
@@ -277,16 +333,6 @@ public class RoomBoardRepositoryTest {
         assertEquals(ApplyResult.APPLIED, repository.applySnapshot(new RoomSnapshot(
                 ROOM, 1, Collections.emptyList(), Collections.emptySet(), 0L, 0L)));
         repository.reportConnectionState(ConnectionState.READY);
-    }
-
-    private String pendingHash(String opId) {
-        for (BoardUpdate update : repository.observeOutbox(ROOM).getValue()) {
-            if (update.opId().equals(opId)) {
-                assertNotNull(update.payloadHash());
-                return update.payloadHash();
-            }
-        }
-        throw new AssertionError("找不到待发操作: " + opId);
     }
 
     /** 取某条待发操作对应的 strokeId（擦除要按 strokeId 定位，不是 opId）。 */

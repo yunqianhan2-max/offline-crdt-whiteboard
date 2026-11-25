@@ -43,7 +43,7 @@ public class OutboxEntity {
     @ColumnInfo(name = "payload_json")
     public String payloadJson;
 
-    /** 规范载荷摘要，ACK 回来时核对用。 */
+    /** 本地记录的载荷摘要。ACK v1 只按房间号和操作号匹配。 */
     @ColumnInfo(name = "payload_hash")
     public String payloadHash;
 

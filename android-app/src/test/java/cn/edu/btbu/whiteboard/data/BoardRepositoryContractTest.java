@@ -128,10 +128,9 @@ public class BoardRepositoryContractTest {
         openInitializedRoom();
         SubmitResult submitted = submitDetached(PendingStroke.dotOf(5f, 5f));
         String opId = submitted.opIds().get(0);
-        String hash = pendingHash(opId);
 
-        AckResult first = repository.handleAck(new AckMessage(ROOM, opId, hash));
-        AckResult second = repository.handleAck(new AckMessage(ROOM, opId, hash));
+        AckResult first = repository.handleAck(new AckMessage(ROOM, opId));
+        AckResult second = repository.handleAck(new AckMessage(ROOM, opId));
 
         assertEquals(AckResult.CONFIRMED, first);
         assertEquals("重复 ACK 必须幂等", AckResult.DUPLICATE, second);
@@ -159,15 +158,15 @@ public class BoardRepositoryContractTest {
     }
 
     @Test
-    public void ack_withMismatchedHash_doesNotConfirm() {
+    public void ack_withMismatchedRoom_doesNotConfirm() {
         openInitializedRoom();
         SubmitResult submitted = submitDetached(PendingStroke.dotOf(5f, 5f));
         String opId = submitted.opIds().get(0);
 
-        AckResult result = repository.handleAck(new AckMessage(ROOM, opId, "deadbeef"));
+        AckResult result = repository.handleAck(new AckMessage("other-room", opId));
 
-        assertEquals(AckResult.HASH_MISMATCH, result);
-        assertEquals("hash 不符时待发必须保留", 1, repository.observeRoom(ROOM).getValue().pendingCount());
+        assertEquals(AckResult.ROOM_MISMATCH, result);
+        assertEquals("房间不符时待发必须保留", 1, repository.observeRoom(ROOM).getValue().pendingCount());
     }
 
     @Test
@@ -202,7 +201,7 @@ public class BoardRepositoryContractTest {
             String opId = submitted.opIds().get(0);
             // 擦除按 strokeId 定位，不能拿 opId（协议见 docs/fixtures/erase-strokes.json）
             String strokeId = strokeIdFor(opId);
-            repository.handleAck(new AckMessage(ROOM, opId, pendingHash(opId)));
+            repository.handleAck(new AckMessage(ROOM, opId));
             strokeIds.add(strokeId);
         }
         assertEquals(3, repository.observeBoard(ROOM).getValue().strokeCount());
@@ -301,15 +300,6 @@ public class BoardRepositoryContractTest {
         RoomSnapshot emptySnapshot = new RoomSnapshot(ROOM, 1, Collections.emptyList(),
                 Collections.emptySet(), 0L, 0L);
         assertEquals(ApplyResult.APPLIED, repository.applySnapshot(emptySnapshot));
-    }
-
-    private String pendingHash(String opId) {
-        for (BoardUpdate update : repository.observeOutbox(ROOM).getValue()) {
-            if (update.opId().equals(opId)) {
-                return update.payloadHash();
-            }
-        }
-        throw new AssertionError("找不到待发操作: " + opId);
     }
 
     /** 取某条待发操作对应的 strokeId（擦除要按 strokeId 定位，不是 opId）。 */

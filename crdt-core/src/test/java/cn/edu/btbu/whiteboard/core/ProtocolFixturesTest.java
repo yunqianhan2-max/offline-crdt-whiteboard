@@ -98,6 +98,18 @@ public class ProtocolFixturesTest {
     }
 
     @Test
+    public void ackHasOnlyVersionTypeAndTheOriginalUpdateKey() throws IOException {
+        JsonObject ack = load("ack.json", "ACK");
+        InkDelta update = addFixture();
+        assertEquals(4, ack.size());
+        assertEquals("1", ack.get("version").toString());
+        assertTrue(ack.getAsJsonPrimitive("roomId").isString());
+        assertTrue(ack.getAsJsonPrimitive("opId").isString());
+        assertEquals(update.getRoomId(), ack.get("roomId").getAsString());
+        assertEquals(update.getOpId(), ack.get("opId").getAsString());
+    }
+
+    @Test
     public void updatesAndSnapshotConvergeInEitherOrder() throws IOException {
         InkDelta red = addFixture();
         InkDelta erase = eraseFixture();

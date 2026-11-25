@@ -3,6 +3,7 @@ package cn.edu.btbu.whiteboard.data;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
@@ -17,6 +18,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 
 import cn.edu.btbu.whiteboard.data.db.BoardDao;
 import cn.edu.btbu.whiteboard.data.db.DeviceMetaEntity;
@@ -48,8 +50,7 @@ import cn.edu.btbu.whiteboard.data.model.SubmitResult;
  * <ol>
  *   <li><b>提交编辑</b>：同事务内“读 device_meta → 占号 counter → 生成 opId → 写 outbox”，
  *       事务提交后才回调“已保存到本机”。</li>
- *   <li><b>收到 ACK</b>：同事务内“按 roomId + opId 定位待发 → 合入已确认 → 删 outbox”；查不到 pending 即幂等返回。
- *       （协议 ACK 不带 payloadHash；若对端将来带回校验值才比对。）</li>
+ *   <li><b>收到 ACK</b>：同事务内“按 roomId + opId 定位待发 → 合入已确认 → 删 outbox”；查不到 pending 即幂等返回。</li>
  *   <li><b>永久 REJECT</b>：同事务内“搬进 failed_draft → 删 outbox”，内容原样保留。</li>
  * </ol>
  *
@@ -63,6 +64,9 @@ import cn.edu.btbu.whiteboard.data.model.SubmitResult;
  * 保证“写—读—推”顺序与提交顺序一致。</p>
  */
 public final class RoomBoardRepository implements BoardRepository {
+
+    private static final Pattern LEGACY_STROKE_ID = Pattern.compile(
+            "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}:[1-9][0-9]{0,18}");
 
     private final BoardDao dao;
     private final TransactionRunner transactions;
@@ -440,12 +444,6 @@ public final class RoomBoardRepository implements BoardRepository {
                     result.set(AckResult.DUPLICATE);
                     return;
                 }
-                // 协议 ACK 只带 roomId + opId（没有 payloadHash）；只有对端带回校验值时才比对。
-                if (ack.payloadHash() != null && pending.payloadHash != null
-                        && !pending.payloadHash.equals(ack.payloadHash())) {
-                    result.set(AckResult.HASH_MISMATCH);
-                    return;
-                }
                 BoardUpdate update = pending.toBoardUpdate();
                 if (update.type() == OpType.ADD) {
                     dao.upsertStroke(StrokeEntity.from(ack.roomId(), update.stroke(),
@@ -580,18 +578,70 @@ public final class RoomBoardRepository implements BoardRepository {
         io.execute(() -> refresh(roomId));
     }
 
+    private void readPendingUpdates(String roomId, List<BoardUpdate> outbox) {
+        transactions.run(() -> {
+            for (OutboxEntity entity : dao.outbox(roomId)) {
+                BoardUpdate update;
+                try {
+                    update = entity.toBoardUpdate();
+                } catch (RuntimeException e) {
+                    lastErrorMessage = "待发载荷损坏：" + entity.opId;
+                    continue;
+                }
+                BoardUpdate upgraded = upgradeLegacyStrokeIds(update);
+                if (upgraded != update) {
+                    upgraded = upgraded.withPayloadHash(payloadHashFunction.hash(upgraded));
+                    entity.payloadJson = OutboxEntity.encodePayload(upgraded);
+                    entity.payloadHash = upgraded.payloadHash();
+                    dao.upsertOutbox(entity);
+                }
+                outbox.add(upgraded);
+            }
+        });
+    }
+
+    private static BoardUpdate upgradeLegacyStrokeIds(BoardUpdate update) {
+        if (update.type() == OpType.ADD) {
+            Stroke stroke = update.stroke();
+            String id = upgradeLegacyStrokeId(stroke.strokeId());
+            if (id.equals(stroke.strokeId())) {
+                return update;
+            }
+            Stroke upgraded = new Stroke(id, stroke.deviceId(), stroke.counter(),
+                    stroke.color(), stroke.width(), stroke.points());
+            return BoardUpdate.add(update.roomId(), update.opId(), update.counter(), upgraded, null);
+        }
+        List<String> targets = new ArrayList<>(update.erasedStrokeIds().size());
+        boolean changed = false;
+        for (String id : update.erasedStrokeIds()) {
+            String upgraded = upgradeLegacyStrokeId(id);
+            targets.add(upgraded);
+            changed |= !upgraded.equals(id);
+        }
+        return changed ? BoardUpdate.erase(update.roomId(), update.opId(), update.counter(), targets, null) : update;
+    }
+
+    private static String upgradeLegacyStrokeId(String id) {
+        if (!LEGACY_STROKE_ID.matcher(id).matches()) {
+            return id;
+        }
+        // 旧 ID 不能通过 v1 校验。稳定映射保证 ADD 和引用它的 ERASE 得到同一个 UUID。
+        byte[] name = ("whiteboard-v1-legacy-stroke:" + id).getBytes(StandardCharsets.UTF_8);
+        return UUID.nameUUIDFromBytes(name).toString();
+    }
+
     /** 从库里重读并推送四个 LiveData；由单线程池串行执行，保证顺序。 */
     private void refresh(String roomId) {
         RoomEntity room;
         List<StrokeEntity> strokeEntities;
-        List<OutboxEntity> outboxEntities;
+        List<BoardUpdate> outbox = new ArrayList<>();
         List<FailedDraftEntity> draftEntities;
         Set<String> tombstones;
         long maxSeenCounter;
         try {
             room = dao.findRoom(roomId);
             strokeEntities = dao.strokes(roomId);
-            outboxEntities = dao.outbox(roomId);
+            readPendingUpdates(roomId, outbox);
             draftEntities = dao.failedDrafts(roomId);
             tombstones = tombstoneIds(roomId);
             DeviceMetaEntity meta = dao.anyDeviceMeta();
@@ -601,14 +651,6 @@ public final class RoomBoardRepository implements BoardRepository {
             return;
         }
 
-        List<BoardUpdate> outbox = new ArrayList<>(outboxEntities.size());
-        for (OutboxEntity entity : outboxEntities) {
-            try {
-                outbox.add(entity.toBoardUpdate());
-            } catch (RuntimeException e) {
-                lastErrorMessage = "待发载荷损坏：" + entity.opId;
-            }
-        }
         List<FailedDraft> failedDrafts = new ArrayList<>(draftEntities.size());
         for (FailedDraftEntity entity : draftEntities) {
             try {

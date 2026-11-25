@@ -13,8 +13,8 @@ import cn.edu.btbu.whiteboard.data.model.StrokePoint;
  * <b>临时</b>摘要实现，只给内存联调占位。
  *
  * <p>它把字段按固定顺序拼成字符串再算 SHA-256，<b>不是</b>方案要求的 CanonicalCodec
- * 规范字节，字段序与 {@code crdt-core} 也还没对齐。真实联调（尤其 ACK 校验）必须换成
- * {@code crdt-core} 提供的实现，否则会出现“同一笔迹两端算出不同 hash”的典型故障。</p>
+ * 规范字节，字段序与 {@code crdt-core} 也还没对齐。需要共享载荷摘要时，使用
+ * {@code crdt-core} 提供的实现。</p>
  *
  * <p>不要把这个类带进正式分支的业务路径——它只是为了画布能先跑。</p>
  */
