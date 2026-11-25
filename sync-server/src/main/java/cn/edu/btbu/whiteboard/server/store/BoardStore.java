@@ -1,10 +1,14 @@
 package cn.edu.btbu.whiteboard.server.store;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 
 import cn.edu.btbu.whiteboard.core.BoardState;
+import cn.edu.btbu.whiteboard.core.InkDelta;
 import cn.edu.btbu.whiteboard.core.InkPoint;
 import cn.edu.btbu.whiteboard.core.InkStroke;
 import cn.edu.btbu.whiteboard.core.MergeEngine;
@@ -19,6 +23,8 @@ import tools.jackson.databind.json.JsonMapper;
 @Repository
 @Profile("!dev-echo")
 public class BoardStore {
+    public enum SaveResult { SAVED, ALREADY_SAVED }
+
     private final JdbcTemplate jdbc;
     private final JsonMapper json;
 
@@ -41,16 +47,71 @@ public class BoardStore {
                 SELECT stroke_id, device_id, order_counter, color_argb, width, points
                 FROM stroke
                 WHERE room_id = ?
-                """, (row, rowNumber) -> new InkStroke(
-                row.getString("stroke_id"),
-                row.getString("device_id"),
-                row.getLong("order_counter"),
-                row.getInt("color_argb"),
-                row.getFloat("width"),
-                decodePoints(row.getString("points"))), roomId);
+                """, this::readStroke, roomId);
         List<String> tombstones = jdbc.queryForList(
                 "SELECT stroke_id FROM stroke_tombstone WHERE room_id = ?", String.class, roomId);
         return Optional.of(MergeEngine.fromSnapshot(Long.toString(roomId), strokes, tombstones, counter.get()));
+    }
+
+    /** 提交后调用方才可以对本次操作发送 ACK。先锁房间行，避免并发检查产生重复写入。 */
+    @Transactional
+    public SaveResult saveUpdate(InkDelta update, byte[] payloadHash) {
+        long roomId = Long.parseLong(update.getRoomId());
+        if (jdbc.queryForList("SELECT room_id FROM room WHERE room_id = ? FOR UPDATE", Long.class, roomId)
+                .isEmpty()) {
+            throw new IllegalArgumentException("Unknown room");
+        }
+
+        List<byte[]> existing = jdbc.queryForList("""
+                SELECT payload_hash FROM accepted_update WHERE room_id = ? AND op_id = ?
+                """, byte[].class, roomId, update.getOpId());
+        if (!existing.isEmpty()) {
+            if (!Arrays.equals(existing.get(0), payloadHash)) {
+                throw new IllegalArgumentException("opId already identifies a different update");
+            }
+            return SaveResult.ALREADY_SAVED;
+        }
+
+        if (update.getKind() == InkDelta.Kind.ADD) {
+            saveStroke(roomId, update.getStroke());
+        } else {
+            jdbc.batchUpdate("""
+                    INSERT INTO stroke_tombstone (room_id, stroke_id) VALUES (?, ?)
+                    ON DUPLICATE KEY UPDATE stroke_id = stroke_tombstone.stroke_id
+                    """, update.getErasedStrokeIds().stream().map(id -> new Object[]{roomId, id}).toList());
+        }
+        jdbc.update("UPDATE room SET max_seen_counter = GREATEST(max_seen_counter, ?) WHERE room_id = ?",
+                update.getCounter(), roomId);
+        jdbc.update("INSERT INTO accepted_update (room_id, op_id, payload_hash) VALUES (?, ?, ?)",
+                roomId, update.getOpId(), payloadHash);
+        return SaveResult.SAVED;
+    }
+
+    private void saveStroke(long roomId, InkStroke stroke) {
+        List<InkStroke> existing = jdbc.query("""
+                SELECT stroke_id, device_id, order_counter, color_argb, width, points
+                FROM stroke WHERE room_id = ? AND stroke_id = ?
+                """, this::readStroke, roomId, stroke.getStrokeId());
+        if (!existing.isEmpty()) {
+            if (!existing.get(0).equals(stroke)) {
+                throw new IllegalArgumentException("strokeId already identifies a different stroke");
+            }
+            return;
+        }
+
+        String points = json.writeValueAsString(stroke.getPoints().stream()
+                .map(point -> List.of(point.getX(), point.getY())).toList());
+        jdbc.update("""
+                INSERT INTO stroke (room_id, stroke_id, device_id, order_counter, color_argb, width, points)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """, roomId, stroke.getStrokeId(), stroke.getDeviceId(), stroke.getOrderCounter(),
+                stroke.getColorArgb(), stroke.getWidth(), points);
+    }
+
+    private InkStroke readStroke(ResultSet row, int rowNumber) throws SQLException {
+        return new InkStroke(row.getString("stroke_id"), row.getString("device_id"),
+                row.getLong("order_counter"), row.getInt("color_argb"), row.getFloat("width"),
+                decodePoints(row.getString("points")));
     }
 
     private List<InkPoint> decodePoints(String encoded) {

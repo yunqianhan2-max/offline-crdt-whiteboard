@@ -68,3 +68,12 @@ POST /api/rooms 返回 HTTP 201、字符串 roomId 和 roomCode。GET /api/rooms
 BoardStore 在同一读取事务内取出房间计数、全部笔迹和擦除标记，使用共享 CRDT 规则生成 BoardState。已用 MySQL 8.4.9 验证空房、未知房间、点序和样式、先擦后到、其他房间隔离及最大计数。服务端和共享模块合计 25 项测试通过。
 
 孙15 接入 JOIN 后可调用 BoardStore.loadSnapshot，再经韩14 共享编解码器发送 SNAPSHOT。孙18 用同一存储层补上操作事务。等小组协议确定 REJECT 和消息大小后，再验证正式连接。
+
+## 2026-11-25 · 正式连接、操作落库和 ACK
+
+- 默认数据库模式开放 `/ws/board`。服务按房间处理消息。客户端发送 `JOIN` 后先收到完整快照，同房间的新操作随后转发。服务端沿用共享笔迹模型，按 `docs/protocol.md` 和仓库样本转换 JSON。
+- 一笔新增或擦除、房间最大计数和去重记录在同一 MySQL 事务内保存。事务提交后向提交者发送 `version`、`type`、`roomId`、`opId` 四项组成的 ACK。相同操作补发时重发 ACK，同一操作号换内容会被拒绝。
+- 在独立的 MySQL 8.4.9 测试库复跑服务端和共享模块，共 28 项通过。真实 WebSocket 测试覆盖同房间转发、跨房间隔离、重复操作、擦除先于新增、断线重连和最后一条 SQL 失败时整笔回滚。使用打包服务重启后，从原数据库恢复同一笔，按原操作号补发可收到同样的 ACK。
+- 本轮验证使用两路 WebSocket 测试客户端。安卓分支的 ACK 数据层已有修复，应用仍待接入正式收发和两机联调。仓库尚未发布共享消息编解码器和 REJECT 报文约定。服务目前对协议错误使用 WebSocket 1008 关闭，对写库失败使用 1011 关闭，失败操作不会收到 ACK。
+
+复跑时使用独立 MySQL 数据库，设置 `WHITEBOARD_TEST_DB_URL`、`WHITEBOARD_TEST_DB_USER`、`WHITEBOARD_TEST_DB_PASSWORD`，从仓库根目录运行 `gradle :sync-server:test :sync-server:integrationTest :crdt-core:test :sync-server:bootJar`。本次在 Windows 使用英文构建输出路径。
