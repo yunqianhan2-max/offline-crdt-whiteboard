@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="workspace">#F1F4F2</color>
+    <color name="paper">#FFFFFF</color>
+    <color name="paper_edge">#C6D0CB</color>
+    <color name="ink">#193D38</color>
+    <color name="secondary_text">#4F645D</color>
+    <color name="tool_accent">#176454</color>
+</resources>

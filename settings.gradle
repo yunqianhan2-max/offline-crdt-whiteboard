@@ -18,11 +18,9 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = 'offline-crdt-whiteboard'
-include 'crdt-core'
+include 'crdt-core', 'android-app'
 
-// 同伴的模块在各自分支开发。合并其构建文件后，根工程自动纳入对应模块。
-['android-app', 'sync-server'].each { moduleName ->
-    if (file("${moduleName}/build.gradle").isFile() || file("${moduleName}/build.gradle.kts").isFile()) {
-        include moduleName
-    }
+// 服务端合入后也可以从根工程运行。
+if (file('sync-server/build.gradle').isFile() || file('sync-server/build.gradle.kts').isFile()) {
+    include 'sync-server'
 }
