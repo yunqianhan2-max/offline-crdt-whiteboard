@@ -1,0 +1,70 @@
+# 孙华为 · 服务端开发日志
+
+## 2026-11-23 · 服务骨架、探活与回显
+
+- 建立独立可构建的 `sync-server`。小组根工程合入时可将它作为同名子模块纳入。
+- 提供 `GET /healthz`。开发联调启用 `dev-echo`，在 `/ws/board` 回显收到的文本，方便客户端先检查握手和消息收发。
+- 提供 MySQL 8.4 的 Compose 配置、持久卷、健康检查和环境变量示例。MySQL 端口在宿主机上绑定到回环地址。
+- 本机实测 JAR 启动、探活返回 HTTP 200 和 `{"status":"UP"}`，以及 WebSocket 原样返回含中文的 JSON。两项 JUnit 集成测试通过，Compose 配置通过 `config --quiet`。
+- Windows 中文工作目录下，当前 Gradle 9.6.0 的测试进程找不到已编译的类。相同源码在英文路径复跑通过，保留原工作目录、将构建输出改到英文路径复跑也通过。
+- 仍待核对 MySQL 容器实际启动及数据卷恢复、两台 Android 真机连通。小组仓库当前还没有正式消息协议和共享 CRDT 模块，等它们合入后继续接房间接口与正式同步。
+
+### 本机复现
+
+在仓库根目录，用 JDK 17 或更高版本和 Gradle 8.14 或 9.x 运行以下命令。如果当前 Windows 路径遇到上面的测试加载问题，可以用英文路径检出后复跑。
+
+```text
+gradle -p sync-server bootJar integrationTest
+java -jar sync-server/build/libs/sync-server-0.1.0-SNAPSHOT.jar --spring.profiles.active=dev-echo --server.address=127.0.0.1
+```
+
+探活地址是 `http://127.0.0.1:8080/healthz`。开发回显地址是 `ws://127.0.0.1:8080/ws/board`。同一局域网进行真机检查时，省略回环地址参数并把两台手机的服务地址设为电脑的局域网 IP。
+
+准备 MySQL 时，将 `.env.example` 复制为 `.env`，填写数据库普通用户和 root 密码，然后运行 `docker compose up -d mysql`。运行数据库模式的服务时，另在 Java 进程的环境中设置 `WHITEBOARD_DB_PASSWORD`。若修改数据库名、端口或用户，同步设置 `WHITEBOARD_DB_URL` 和 `WHITEBOARD_DB_USER`。
+
+## 2026-11-23 · MySQL 8.4 启动验证
+
+- 在 WSL 中启动临时的 MySQL Community Server 8.4.9，用专用普通账号和空数据库验证服务端默认配置。Spring Boot 建立 JDBC 连接，Flyway 创建迁移历史表，`GET /healthz` 返回 HTTP 200。
+- 默认配置下对 `/ws/board` 发起 WebSocket 升级，收到 HTTP 404。开发回显需要显式启用 `dev-echo`。
+- Spring Boot 管理的 Flyway 11.14.1 对 MySQL 8.4 打出版本验证提示。服务仍正常启动。业务表的 V1 迁移脚本还未接入，迁移和回滚需要用正式脚本复测。
+- 本机的 Compose 配置已通过语法与变量校验。容器启动、数据卷重启恢复和两台 Android 真机访问仍待验收。
+
+## 2026-11-23 · 核对全部任务与交接
+
+- 按 11 月 23 日的开发计划核对孙01–孙29，逐项登记交付物、前置任务、接手人和验收动作。
+- 对照提交 `abacc61` 和 `a1228ca`，孙01、02、03、05 已完成开发，孙04、06、07 仍待容器或真机验证。
+- 交接时记录实际日期、提交号和可复跑的证据。每次推送后为对应任务补一张提交截图。
+
+## 2026-11-25 · 孙08 迁移白板 MySQL 四张业务表
+
+将小组主线协议合入服务分支。Flyway V1 建立房间、笔迹、擦除标记和已接收操作四张表。房间码唯一，房间内的笔迹及操作使用复合主键，擦除标记允许早于笔迹落库。真实 MySQL 8.4.9 已迁移并验证约束。
+
+## 2026-11-25 · 孙09 写入、查询房间及最大计数
+
+RoomStore 写入房间并取回数据库分配的房间 ID。按唯一房间码查回房间和最大逻辑计数。真实数据库测试核对了新房间和最大计数从 0 改为 9 的读取，并把存取层接给孙10。
+
+## 2026-11-25 · 孙10 生成房间码并处理冲突
+
+生成六位易读房间码，查找支持 ASCII 大小写。遇数据库唯一键冲突时换码并有限重试。真实 MySQL 测试触发一次碰撞并验证后续插入成功，服务已接给孙11。
+
+## 2026-11-25 · 孙11 开放建房和按码查房 REST 接口
+
+POST /api/rooms 返回 HTTP 201、字符串 roomId 和 roomCode。GET /api/rooms/by-code/{code} 成功返回同一结构。非法房间码返回 400，合法但不存在的房间码返回 404。已用 MySQL 和实际 HTTP 请求验证，待张凌昊接入 Android 端。
+
+张凌昊联调：正式数据库模式下使用上述两个相对路径，服务默认端口 8080。成功响应的 JSON 只含 roomId 和 roomCode。异常响应含 code 和 message。请回报该两类请求在 Android 上的结果。
+
+## 2026-11-25 · 孙12 补齐独立 MySQL 房间接口集成测试
+
+四项 MySQL 集成测试覆盖迁移、房间主键范围、擦除先到、计数读取、建房和查房、房间码冲突、非法输入及 404。回显冒烟测试 2 项和共享 CRDT 测试 15 项也通过。测试用独立 MySQL 8.4.9 数据库。
+
+复跑前请为独立测试库分别设置 WHITEBOARD_TEST_DB_URL、WHITEBOARD_TEST_DB_USER、WHITEBOARD_TEST_DB_PASSWORD，再运行 gradle :sync-server:integrationTest :crdt-core:test。使用 JDK 25 与 Gradle 9.6.0。测试不使用已有业务库。
+
+## 2026-11-25 · 孙13 按房间排队处理同步任务
+
+同一房间先入队的任务先执行，其他房间可并行。任务失败或调用方取消等待不会中断同房间的后续任务。两项队列测试覆盖先入队的加入操作、跨房间执行、取消等待和失败后继续，留给孙15接入。
+
+## 2026-11-25 · 孙14 从 MySQL 读取完整房间快照
+
+BoardStore 在同一读取事务内取出房间计数、全部笔迹和擦除标记，使用共享 CRDT 规则生成 BoardState。已用 MySQL 8.4.9 验证空房、未知房间、点序和样式、先擦后到、其他房间隔离及最大计数。服务端和共享模块合计 25 项测试通过。
+
+孙15 接入 JOIN 后可调用 BoardStore.loadSnapshot，再经韩14 共享编解码器发送 SNAPSHOT。孙18 用同一存储层补上操作事务。等小组协议确定 REJECT 和消息大小后，再验证正式连接。

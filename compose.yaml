@@ -1,0 +1,25 @@
+name: offline-crdt-whiteboard
+
+services:
+  mysql:
+    image: mysql:8.4
+    environment:
+      MYSQL_DATABASE: ${WHITEBOARD_DB_NAME:-whiteboard}
+      MYSQL_USER: ${WHITEBOARD_DB_USER:-whiteboard}
+      MYSQL_PASSWORD: ${WHITEBOARD_DB_PASSWORD:?Set WHITEBOARD_DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${WHITEBOARD_MYSQL_ROOT_PASSWORD:?Set WHITEBOARD_MYSQL_ROOT_PASSWORD}
+    ports:
+      - "127.0.0.1:${WHITEBOARD_MYSQL_PORT:-3306}:3306"
+    volumes:
+      - whiteboard-mysql:/var/lib/mysql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=tcp --host=127.0.0.1 --user="$$MYSQL_USER" "$$MYSQL_DATABASE" --execute="SELECT 1"'
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+
+volumes:
+  whiteboard-mysql:
