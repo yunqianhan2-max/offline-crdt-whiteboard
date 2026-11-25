@@ -388,11 +388,6 @@ public final class InMemoryBoardRepository implements BoardRepository {
             if (pending == null) {
                 return state.appliedOps.contains(ack.opId()) ? AckResult.DUPLICATE : AckResult.NOT_PENDING;
             }
-            // 协议 ACK 只带 roomId + opId；只有对端带回校验值时才比对。
-            if (ack.payloadHash() != null && pending.payloadHash() != null
-                    && !pending.payloadHash().equals(ack.payloadHash())) {
-                return AckResult.HASH_MISMATCH;
-            }
             if (pending.type() == OpType.ADD) {
                 state.confirmed.put(pending.stroke().strokeId(), pending.stroke());
             } else {

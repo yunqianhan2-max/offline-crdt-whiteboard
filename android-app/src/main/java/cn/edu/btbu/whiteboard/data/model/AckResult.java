@@ -17,9 +17,6 @@ public enum AckResult {
     /** Outbox 里没有这条待发操作，也没确认过——可能来自旧 epoch 的迟到消息。 */
     NOT_PENDING,
 
-    /** 服务端带回的 payloadHash 与本地不一致：规范编码跑偏，必须告警（协议不带该字段时不触发）。 */
-    HASH_MISMATCH,
-
     /** ACK 的 roomId 与当前房间不符：切房后的旧回调，直接丢弃。 */
     ROOM_MISMATCH,
 

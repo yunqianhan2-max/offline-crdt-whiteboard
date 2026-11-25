@@ -98,6 +98,95 @@ public class ProtocolFixturesTest {
     }
 
     @Test
+    public void ackHasOnlyVersionTypeAndTheOriginalUpdateKey() throws IOException {
+        JsonObject ack = load("ack.json", "ACK");
+        InkDelta update = addFixture();
+        assertEquals(4, ack.size());
+        assertEquals("1", ack.get("version").toString());
+        assertTrue(ack.getAsJsonPrimitive("roomId").isString());
+        assertTrue(ack.getAsJsonPrimitive("opId").isString());
+        assertEquals(update.getRoomId(), ack.get("roomId").getAsString());
+        assertEquals(update.getOpId(), ack.get("opId").getAsString());
+    }
+
+    @Test
+    public void sharedCodecReadsAndWritesTheTeamFixtures() throws IOException {
+        for (String fixture : Arrays.asList("add-stroke.json", "erase-strokes.json")) {
+            JsonObject frame = load(fixture, "UPDATE");
+            SyncMessageCodec.Message msg = SyncMessageCodec.decode(frame.toString());
+            assertEquals(SyncMessageCodec.Type.UPDATE, msg.type);
+            assertEquals(frame, JsonParser.parseString(SyncMessageCodec.encodeUpdate(msg.update)));
+        }
+        JsonObject snapshot = load("room-snapshot.json", "SNAPSHOT");
+        SyncMessageCodec.Message msg = SyncMessageCodec.decode(snapshot.toString());
+        assertEquals(snapshotFixture(), msg.snapshot);
+        assertEquals(snapshot, JsonParser.parseString(SyncMessageCodec.encodeSnapshot(msg.snapshot)));
+        JsonObject ack = load("ack.json", "ACK");
+        msg = SyncMessageCodec.decode(ack.toString());
+        assertEquals(ack, JsonParser.parseString(SyncMessageCodec.encodeAck(msg.roomId, msg.opId)));
+        String device = addFixture().getDeviceId();
+        msg = SyncMessageCodec.decode(SyncMessageCodec.encodeJoin(ROOM, device));
+        assertEquals(SyncMessageCodec.Type.JOIN, msg.type);
+        assertEquals(ROOM, msg.roomId);
+        assertEquals(device, msg.deviceId);
+    }
+
+    @Test
+    public void sharedCodecRejectsInvalidIdentifiersNumbersAndCoordinates() throws IOException {
+        String add = load("add-stroke.json", "UPDATE").toString();
+        for (String invalid : Arrays.asList(
+                add.replace("\"version\":1", "\"version\":2"),
+                add.replace("\"counter\":7", "\"counter\":\"7\""),
+                add.replace("\"orderCounter\":7", "\"orderCounter\":8"),
+                add.replace(":7\"", ":07\""),
+                add.replace("[120,180]", "[1001,180]"),
+                add.replace("[120,180]", "[0.5,180]"),
+                add.replace("[120,180]", "[4294967296,180]"),
+                add.replace(RED_ID, "not-a-uuid"),
+                add.replace("\"width\":6.5", "\"width\":1e999"),
+                add + "{}")) {
+            assertThrows(IllegalArgumentException.class, () -> SyncMessageCodec.decode(invalid));
+        }
+        assertThrows(IllegalArgumentException.class, () -> SyncMessageCodec.encodeAck(ROOM, RED_ID + ":01"));
+        assertThrows(IllegalArgumentException.class, () -> SyncMessageCodec.encodeAck(ROOM, RED_ID + ":9223372036854775808"));
+    }
+
+    @Test
+    public void snapshotAndEraseLimitsAreCheckedBeforeMerging() throws IOException {
+        JsonObject frame = load("room-snapshot.json", "SNAPSHOT");
+        JsonObject state = frame.getAsJsonObject("state");
+        state.addProperty("maxSeenCounter", Long.MAX_VALUE);
+        assertEquals(Long.MAX_VALUE, SyncMessageCodec.decode(frame.toString()).snapshot.getMaxSeenCounter());
+        state.addProperty("maxSeenCounter", 0);
+        assertThrows(IllegalArgumentException.class, () -> SyncMessageCodec.decode(frame.toString()));
+
+        JsonObject erase = load("erase-strokes.json", "UPDATE");
+        JsonArray targets = new JsonArray();
+        erase.getAsJsonObject("delta").add("strokeIds", targets);
+        for (int i = 0; i < SyncMessageCodec.MAX_ERASE_IDS; i++) {
+            targets.add(RED_ID);
+        }
+        assertEquals(Collections.singleton(RED_ID), SyncMessageCodec.decode(erase.toString()).update.getErasedStrokeIds());
+        targets.add(RED_ID);
+        assertThrows(IllegalArgumentException.class, () -> SyncMessageCodec.decode(erase.toString()));
+    }
+
+    @Test
+    public void frameLimitCountsUtf8BytesOnSendAndReceive() {
+        String join = SyncMessageCodec.encodeJoin("a", RED_ID);
+        int asciiRoomLength = SyncMessageCodec.MAX_UPDATE_BYTES - join.length() + 1;
+        char[] chars = new char[asciiRoomLength];
+        Arrays.fill(chars, 'a');
+        String room = new String(chars);
+        assertEquals(room, SyncMessageCodec.decode(SyncMessageCodec.encodeJoin(room, RED_ID)).roomId);
+        chars[0] = '房';
+        String oversized = new String(chars);
+        assertThrows(IllegalArgumentException.class, () -> SyncMessageCodec.encodeJoin(oversized, RED_ID));
+        assertThrows(IllegalArgumentException.class, () ->
+                SyncMessageCodec.decode(join.replace("\"a\"", "\"" + oversized + "\"")));
+    }
+
+    @Test
     public void updatesAndSnapshotConvergeInEitherOrder() throws IOException {
         InkDelta red = addFixture();
         InkDelta erase = eraseFixture();

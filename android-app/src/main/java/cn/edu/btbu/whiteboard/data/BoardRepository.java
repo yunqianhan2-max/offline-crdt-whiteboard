@@ -159,8 +159,7 @@ public interface BoardRepository {
      * 处理 ACK：按冻结协议只核对 roomId + opId（ACK 不带 payloadHash），匹配后同一事务内
      * “合入已确认 + 删除 Outbox”。
      *
-     * <p>重复 ACK 返回 {@link AckResult#DUPLICATE}；hash 不一致返回
-     * {@link AckResult#HASH_MISMATCH}（说明规范编码跑偏，必须告警，不许静默确认）。</p>
+     * <p>重复 ACK 返回 {@link AckResult#DUPLICATE}。</p>
      */
     AckResult handleAck(AckMessage ack);
 

@@ -2,21 +2,31 @@
 
 项目让两台手机在同一房间画画和整笔擦除，断网时继续写，重连后合并各自保存的笔迹。Android 和服务端共用纯 Java 模块 `crdt-core`。
 
-## 运行核心测试
+## 在模拟器上运行 App
 
-在 Android Studio 打开含 `settings.gradle` 的仓库根目录，选择本地 Gradle 9.5.0，在 Gradle 工具窗口运行 `:crdt-core:test`。团队的 Wrapper 合入后也可以通过 Wrapper 运行。对于已配置 Gradle 命令的电脑，在仓库根目录执行以下命令即可运行同一组测试。
+在 Android Studio 打开含 `settings.gradle` 的 `offline-crdt-whiteboard` 目录，使用项目自带的 Gradle Wrapper，并安装 Android SDK Platform 35。点击 **File → Sync Project with Gradle Files**。同步完成后，在顶部运行配置中选择 **协作白板**，设备选择 **Pixel_7** 或其他 API 24 及以上的模拟器，点击 **Run ▶**。
 
-```sh
-gradle :crdt-core:test
+启动后进入“本机白板”。在白色画布上拖动或轻点即可书写，点“撤销上一笔”会通过共享 CRDT 撤销最近一条可见笔迹。旋转屏幕保留当前会话。此入口在内存中保存会话，正式房间的 Room 持久化和跨设备同步待接入。
+
+在 Windows 上也可以从仓库根目录执行以下命令，生成 `android-app/build/outputs/apk/debug/android-app-debug.apk`。
+
+```powershell
+.\gradlew.bat :android-app:assembleDebug
 ```
 
-本模块用 Java 8 API 和字节码构建，测试运行于 JVM。第一次构建需要下载 JUnit 和用于读取 JSON 样本的 Gson。算法代码只依赖 Java 标准库。
+## 运行已有单元测试
 
-已验证的构建组合为 Gradle 9.5.0 和 JDK 25.0.2。根工程为 Android 应用和服务端分别提供 Android Gradle Plugin 9.3.2 和 Spring Boot 4.0.10 的默认版本。验证时，一个临时 Android 模块在 `compileSdk 35` 下成功调用核心 API，同一构建也通过了服务端提交 `a1228ca` 的 HTTP 探活和 WebSocket 回显测试。双机同步待正式客户端和协议服务接入后验证。
+```powershell
+.\gradlew.bat :crdt-core:test :android-app:testDebugUnitTest
+```
+
+`crdt-core` 用 Java 8 API 和字节码构建，算法代码只依赖 Java 标准库。上面的测试运行于 JVM，Gradle 在首次构建时会下载所需依赖。
+
+工程使用 Gradle 9.5.0、Android Gradle Plugin 9.3.2 和 `compileSdk 35`，本机使用 JDK 25.0.2 构建。服务端分支使用 Spring Boot 4.0.10，已有 HTTP 探活和 WebSocket 开发回显测试。
 
 ## 接入画布、手机同步层和服务端
 
-Android 和服务端模块合入根工程后，在各自的 Gradle 依赖中加入 `implementation project(':crdt-core')`。下面四行对应抬笔保存、收到快照、合并和重绘。重连时的 `local` 应从已有本地数据恢复。
+Android 模块已经依赖 `:crdt-core`。服务端接入时可以在其 Gradle 依赖中加入 `implementation project(':crdt-core')`。下面四行对应抬笔提交、收到快照、合并和重绘。重连时的 `local` 应从已有本地数据恢复。
 
 ```java
 local = MergeEngine.apply(local, InkDelta.add(roomId, stroke));
