@@ -52,3 +52,9 @@ RoomStore 写入房间并取回数据库分配的房间 ID。按唯一房间码�
 POST /api/rooms 返回 HTTP 201、字符串 roomId 和 roomCode。GET /api/rooms/by-code/{code} 成功返回同一结构。非法房间码返回 400，合法但不存在的房间码返回 404。已用 MySQL 和实际 HTTP 请求验证，待张凌昊接入 Android 端。
 
 张凌昊联调：正式数据库模式下使用上述两个相对路径，服务默认端口 8080。成功响应的 JSON 只含 roomId 和 roomCode。异常响应含 code 和 message。请回报该两类请求在 Android 上的结果。
+
+## 2026-11-25 · 孙12 补齐独立 MySQL 房间接口集成测试
+
+四项 MySQL 集成测试覆盖迁移、房间主键范围、擦除先到、计数读取、建房和查房、房间码冲突、非法输入及 404。回显冒烟测试 2 项和共享 CRDT 测试 15 项也通过。测试用独立 MySQL 8.4.9 数据库。
+
+复跑前请为独立测试库分别设置 WHITEBOARD_TEST_DB_URL、WHITEBOARD_TEST_DB_USER、WHITEBOARD_TEST_DB_PASSWORD，再运行 gradle :sync-server:integrationTest :crdt-core:test。使用 JDK 25 与 Gradle 9.6.0。测试不使用已有业务库。
