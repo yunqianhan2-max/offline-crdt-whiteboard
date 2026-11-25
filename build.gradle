@@ -1,0 +1,12 @@
+plugins {
+    id 'base'
+}
+
+allprojects {
+    group = 'cn.edu.btbu.whiteboard'
+    version = '0.1.0-SNAPSHOT'
+}
+
+tasks.named('check') {
+    dependsOn ':crdt-core:check'
+}
