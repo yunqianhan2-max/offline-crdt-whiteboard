@@ -58,3 +58,7 @@ POST /api/rooms 返回 HTTP 201、字符串 roomId 和 roomCode。GET /api/rooms
 四项 MySQL 集成测试覆盖迁移、房间主键范围、擦除先到、计数读取、建房和查房、房间码冲突、非法输入及 404。回显冒烟测试 2 项和共享 CRDT 测试 15 项也通过。测试用独立 MySQL 8.4.9 数据库。
 
 复跑前请为独立测试库分别设置 WHITEBOARD_TEST_DB_URL、WHITEBOARD_TEST_DB_USER、WHITEBOARD_TEST_DB_PASSWORD，再运行 gradle :sync-server:integrationTest :crdt-core:test。使用 JDK 25 与 Gradle 9.6.0。测试不使用已有业务库。
+
+## 2026-11-25 · 孙13 按房间排队处理同步任务
+
+同一房间先入队的任务先执行，其他房间可并行。任务失败或调用方取消等待不会中断同房间的后续任务。两项队列测试覆盖先入队的加入操作、跨房间执行、取消等待和失败后继续，留给孙15接入。
