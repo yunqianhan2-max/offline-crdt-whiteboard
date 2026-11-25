@@ -8,10 +8,15 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import cn.edu.btbu.whiteboard.core.BoardState;
+import cn.edu.btbu.whiteboard.core.InkPoint;
+import cn.edu.btbu.whiteboard.core.InkStroke;
+import cn.edu.btbu.whiteboard.server.store.BoardStore;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +47,9 @@ class RoomApiIT {
 
     @Autowired
     private JdbcTemplate jdbc;
+
+    @Autowired
+    private BoardStore boards;
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry properties) {
@@ -123,6 +131,45 @@ class RoomApiIT {
         assertThat(retrying.createRoom().roomCode()).isEqualTo(freeCode);
         assertThat(calls).hasValue(2);
         assertThat(store.findByCode(occupied.roomCode())).contains(occupied);
+    }
+
+    @Test
+    void loadsAnEmptyRoomAndDistinguishesAnUnknownOne() {
+        RoomStore.Room room = rooms.createRoom();
+        assertThat(boards.loadSnapshot(room.roomId())).contains(BoardState.empty(Long.toString(room.roomId())));
+        assertThat(boards.loadSnapshot(0)).isEmpty();
+    }
+
+    @Test
+    void restoresSavedPointsCountersAndErasuresForOnlyTheRequestedRoom() {
+        RoomStore.Room room = rooms.createRoom();
+        RoomStore.Room other = rooms.createRoom();
+        String deviceId = UUID.randomUUID().toString();
+        String erased = UUID.randomUUID().toString();
+        String visible = UUID.randomUUID().toString();
+        String unseen = UUID.randomUUID().toString();
+        String foreign = UUID.randomUUID().toString();
+        jdbc.update("UPDATE room SET max_seen_counter = ? WHERE room_id = ?", 9L, room.roomId());
+        jdbc.update("UPDATE room SET max_seen_counter = ? WHERE room_id = ?", 90L, other.roomId());
+        for (String id : List.of(erased, visible, foreign)) {
+            long owner = id.equals(foreign) ? other.roomId() : room.roomId();
+            jdbc.update("""
+                    INSERT INTO stroke (room_id, stroke_id, device_id, order_counter, color_argb, width, points)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, owner, id, deviceId, 7L, -2937041, 6.5f, "[[136,192],[0,1000]]");
+        }
+        for (String id : List.of(erased, unseen)) {
+            jdbc.update("INSERT INTO stroke_tombstone (room_id, stroke_id) VALUES (?, ?)", room.roomId(), id);
+        }
+        jdbc.update("INSERT INTO stroke_tombstone (room_id, stroke_id) VALUES (?, ?)", other.roomId(), visible);
+
+        BoardState snapshot = boards.loadSnapshot(room.roomId()).orElseThrow();
+        assertThat(snapshot.getRoomId()).isEqualTo(Long.toString(room.roomId()));
+        assertThat(snapshot.getMaxSeenCounter()).isEqualTo(9L);
+        assertThat(snapshot.getStrokes()).containsOnlyKeys(erased, visible);
+        assertThat(snapshot.getTombstones()).containsExactlyInAnyOrder(erased, unseen);
+        assertThat(snapshot.getVisibleStrokes()).containsExactly(new InkStroke(
+                visible, deviceId, 7L, -2937041, 6.5f, List.of(new InkPoint(136, 192), new InkPoint(0, 1000))));
     }
 
     private HttpRequest.Builder request(String route) {

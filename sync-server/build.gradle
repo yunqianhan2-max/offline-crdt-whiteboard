@@ -12,6 +12,7 @@ tasks.withType(JavaCompile).configureEach {
 }
 
 dependencies {
+    implementation project(':crdt-core')
     implementation platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES)
     implementation 'org.springframework.boot:spring-boot-starter-websocket'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
