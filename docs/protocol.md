@@ -37,4 +37,6 @@
 3. 在上一步的本地状态上合并 [房间快照](fixtures/room-snapshot.json)。完整笔迹有 2 条，只显示编号结尾为 0102 的蓝线。之后再次收到红线或快照，结果相同。
 4. 服务端提交 [新增样本](fixtures/add-stroke.json) 成功后回 [ACK 样本](fixtures/ack.json)。安卓收到匹配的 ACK 后确认该笔并移除对应待发记录。再次收到同一 ACK 时保持原状态。
 
-纯 Java 模块负责状态和合并。通信层还需校验消息版本、外层与内层字段的一致性，以及保存过的操作号是否被复用。单笔点数、房间容量和消息体积的上限留到协议冻结时按设备实测确定。
+共享模块的 `SyncMessageCodec.decode(text)` 返回消息类型和对应数据。收到 UPDATE 可把 `message.update` 交给 `MergeEngine.apply`，收到 SNAPSHOT 可读取 `message.snapshot`。服务端使用 `encodeSnapshot(state)` 发送快照，持久化成功后使用 `encodeAck(roomId, opId)` 生成回执。编解码失败以 `IllegalArgumentException` 报告。连接所属房间、设备身份和操作去重由通信层核对。
+
+当前两端沿用 Android 已使用的容量值。按整帧 UTF-8 字节计，JOIN、UPDATE、ACK 上限为 64 KiB，SNAPSHOT 为 16 MiB。每条 ERASE 最多列出 100 个目标，每份快照分别允许 500 条笔迹和 500 个擦除标记。
