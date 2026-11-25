@@ -71,6 +71,15 @@
             android:contentDescription="@string/pen_width"
             android:entries="@array/pen_widths" />
 
+        <ToggleButton
+            android:id="@+id/eraser"
+            android:layout_width="wrap_content"
+            android:layout_height="48dp"
+            android:enabled="false"
+            android:minWidth="48dp"
+            android:textOff="@string/eraser"
+            android:textOn="@string/eraser" />
+
         <Button
             android:id="@+id/undo_stroke"
             style="?android:attr/borderlessButtonStyle"

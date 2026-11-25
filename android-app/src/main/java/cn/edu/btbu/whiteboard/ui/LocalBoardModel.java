@@ -1,22 +1,34 @@
 package cn.edu.btbu.whiteboard.ui;
 
+import android.os.Handler;
+import android.os.Looper;
+
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import cn.edu.btbu.whiteboard.data.BoardRepository;
 import cn.edu.btbu.whiteboard.data.model.BoardSnapshot;
 import cn.edu.btbu.whiteboard.data.model.PendingStroke;
 import cn.edu.btbu.whiteboard.data.model.Stroke;
+import cn.edu.btbu.whiteboard.data.model.StrokePoint;
 import cn.edu.btbu.whiteboard.data.model.SubmitResult;
 
 public final class LocalBoardModel extends ViewModel {
     private BoardRepository repository;
+    private LiveData<BoardSnapshot> boardSnapshots;
     private String roomId;
     private int pendingSubmissions;
+    private boolean eraseInProgress;
+    private boolean cleared;
+    private final ExecutorService eraseWorker = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final MutableLiveData<Boolean> submitting = new MutableLiveData<>(false);
     private final MutableLiveData<SubmitResult> submission = new MutableLiveData<>();
 
@@ -25,11 +37,12 @@ public final class LocalBoardModel extends ViewModel {
             this.repository = repository;
             this.roomId = roomId;
             repository.openRoom(roomId);
+            boardSnapshots = repository.observeBoard(roomId);
         }
     }
 
     LiveData<BoardSnapshot> observeBoard() {
-        return repository.observeBoard(roomId);
+        return boardSnapshots;
     }
 
     LiveData<SubmitResult> observeSubmission() {
@@ -38,6 +51,10 @@ public final class LocalBoardModel extends ViewModel {
 
     LiveData<Boolean> observeSubmitting() {
         return submitting;
+    }
+
+    boolean isEraseInProgress() {
+        return eraseInProgress;
     }
 
     void addStroke(PendingStroke stroke) {
@@ -55,6 +72,36 @@ public final class LocalBoardModel extends ViewModel {
         }
     }
 
+    void eraseStrokes(List<StrokePoint> trail) {
+        BoardSnapshot snapshot = boardSnapshots.getValue();
+        if (pendingSubmissions != 0 || snapshot == null || !snapshot.initialized()
+                || snapshot.strokeCount() == 0 || trail.isEmpty()) {
+            return;
+        }
+        eraseInProgress = true;
+        beginSubmission();
+        eraseWorker.execute(() -> {
+            Set<String> hits = StrokeHitTest.hitIds(
+                    snapshot.visibleStrokes(), trail, LocalInkView.ERASER_RADIUS);
+            mainHandler.post(() -> submitEraseHits(hits));
+        });
+    }
+
+    private void submitEraseHits(Set<String> hits) {
+        if (cleared) {
+            return;
+        }
+        if (hits.isEmpty()) {
+            eraseInProgress = false;
+            endSubmission();
+            return;
+        }
+        repository.submitErase(roomId, hits, result -> {
+            eraseInProgress = false;
+            finishSubmission(result);
+        });
+    }
+
     private void beginSubmission() {
         if (pendingSubmissions++ == 0) {
             submitting.setValue(true);
@@ -63,6 +110,10 @@ public final class LocalBoardModel extends ViewModel {
 
     private void finishSubmission(SubmitResult result) {
         submission.setValue(result);
+        endSubmission();
+    }
+
+    private void endSubmission() {
         if (--pendingSubmissions == 0) {
             submitting.setValue(false);
         }
@@ -70,6 +121,8 @@ public final class LocalBoardModel extends ViewModel {
 
     @Override
     protected void onCleared() {
+        cleared = true;
+        eraseWorker.shutdownNow();
         if (repository != null) {
             repository.closeRoom();
         }
