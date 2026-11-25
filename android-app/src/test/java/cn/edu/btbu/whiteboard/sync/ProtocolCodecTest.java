@@ -2,7 +2,6 @@ package cn.edu.btbu.whiteboard.sync;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -69,17 +68,6 @@ public class ProtocolCodecTest {
 
         assertEquals("42", ack.roomId());
         assertEquals("10000000-0000-4000-8000-000000000001:7", ack.opId());
-        assertNull("协议 ACK 没有 payloadHash，解码后必须是 null", ack.payloadHash());
-    }
-
-    @Test
-    public void ackWithOptionalHash_stillDecodes() throws Exception {
-        String withHash = "{\"version\":1,\"type\":\"ACK\",\"roomId\":\"42\","
-                + "\"opId\":\"10000000-0000-4000-8000-000000000001:7\",\"payloadHash\":\"abc123\"}";
-
-        AckMessage ack = ProtocolCodec.decodeAck(withHash);
-
-        assertEquals("abc123", ack.payloadHash());
     }
 
     @Test

@@ -1,5 +1,50 @@
 # 张凌昊 · 数据层与同步开发日志
 
+## 2026-11-25 · 清理分支 + 张13 房间接口 + 张14 应用装配
+
+### 清理
+
+- 删除根目录的 `1111`（李康误提交的占位文件，内容只有一行名字）。
+- `.run/Whiteboard.run.xml` 恢复原样（之前 Run 配置改名留下的暫存残留）。
+
+### 张13 `sync/RoomApi.java`
+
+- 建房 `POST /api/rooms`、按码查房 `GET /api/rooms/by-code/{code}`，字段与孙华为的 `RoomController` 对齐（`roomId` / `roomCode`，错误 `{code,message}`）。
+- 房间码先在本地校验（6 位、不含 `I/O/0/1`，与服务端 `RoomService` 正则一致），不合法不发请求。
+- 非 JSON 错误体退化成 `HTTP_<状态码>`；网络失败为 `NETWORK_ERROR`。
+- 结果统一回到构造时传入的执行器（Android 传主线程）。
+
+### 张14 `WhiteboardApp.java`
+
+- 全 App 单例：`OkHttpClient`、`BoardDatabase`、`RoomBoardRepository`、`RoomApi`，页面用 `WhiteboardApp.from(context)` 取。
+- 默认服务地址 `http://10.0.2.2:8080`（模拟器访问宿主机），真机用 `setServerBaseUrl()` 注入局域网 IP。
+- **需要李康在 Manifest 登记**：`android:name=".WhiteboardApp"`，否则 `from()` 会抛明确异常。
+
+### 附带
+
+- `sync/CrdtPayloadHasher.java`：`payloadHash` 改用 `crdt-core` 的 `SyncMessageCodec.encodeUpdate` 规范字节 + SHA-256，替代 `PreviewPayloadHasher` 占位实现。
+- `android-app/build.gradle` 补 `implementation 'com.squareup.okhttp3:okhttp:3.14.9'`（张13/张16 的主源码都要用）。
+- 对齐韩云倩的修订：`AckMessage` 只有 `roomId` + `opId`，`ProtocolCodec.decodeAck` 已跟随。
+
+### 回归
+
+```text
+:android-app:assembleDebug   BUILD SUCCESSFUL
+:android-app:testDebugUnitTest
+  BoardRepositoryContractTest  13
+  RoomBoardRepositoryTest      13
+  ProtocolCodecTest            13
+  RoomApiTest                   6
+  SyncClientTest                7
+  合计 52 项，0 失败
+```
+
+### 仍缺
+
+- Manifest 登记 `WhiteboardApp`（李16）
+- 页面接 Repository / RoomApi（李17、李18、李21）
+- 张17：待发队列主动发送与 ACK 匹配
+
 ## 2026-11-25 · 张16 同步客户端 + 临时协议编解码
 
 韩14 的 `SyncMessageCodec` 还没合入，为不阻塞联调，先按 `docs/protocol.md` 和 `docs/fixtures/` 写了一套临时编解码，链路跑通后只替换依赖即可。

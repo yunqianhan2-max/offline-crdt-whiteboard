@@ -138,7 +138,11 @@ public final class ProtocolCodec {
 
     /** 读出消息类型；未知类型返回原字符串，供调用方忽略。 */
     public static String messageType(String raw) throws ProtocolException {
-        return root(raw).getString("type");
+        try {
+            return root(raw).getString("type");
+        } catch (JSONException e) {
+            throw new ProtocolException("消息缺少 type: " + e.getMessage(), e);
+        }
     }
 
     /** 解 SNAPSHOT；同时校验体积上限与“计数覆盖所有笔迹”。 */
@@ -226,9 +230,8 @@ public final class ProtocolCodec {
         try {
             String roomId = requireText(root.getString("roomId"), "roomId");
             String opId = requireOpId(root.getString("opId"));
-            // 协议不带校验值；若对端将来加了，也不强制要求，存在才交给仓库比对。
-            String hash = root.has("payloadHash") ? root.optString("payloadHash", null) : null;
-            return new AckMessage(roomId, opId, hash);
+            // AckMessage 由共享数据层定义，只有 roomId + opId 两个字段（协议 v1）。
+            return new AckMessage(roomId, opId);
         } catch (JSONException e) {
             throw new ProtocolException("ACK 字段不合法: " + e.getMessage(), e);
         }
