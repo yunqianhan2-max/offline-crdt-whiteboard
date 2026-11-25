@@ -3,7 +3,7 @@ package cn.edu.btbu.whiteboard.data.model;
 /**
  * 处理 ACK 的结果。
  *
- * <p>ACK 只做一件事：核对 roomId + opId + payloadHash 后，把该操作从 Outbox 合入已确认。
+ * <p>ACK 只做一件事：按 roomId + opId 匹配待发记录，把它从 Outbox 合入已确认。
  * <b>绝不重新生成 opId</b>。</p>
  */
 public enum AckResult {
@@ -17,7 +17,7 @@ public enum AckResult {
     /** Outbox 里没有这条待发操作，也没确认过——可能来自旧 epoch 的迟到消息。 */
     NOT_PENDING,
 
-    /** payloadHash 与服务端带回的不一致：说明规范编码跑偏，必须告警，不能静默确认。 */
+    /** 服务端带回的 payloadHash 与本地不一致：规范编码跑偏，必须告警（协议不带该字段时不触发）。 */
     HASH_MISMATCH,
 
     /** ACK 的 roomId 与当前房间不符：切房后的旧回调，直接丢弃。 */

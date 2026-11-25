@@ -1,5 +1,33 @@
 # 张凌昊 · 数据层与同步开发日志
 
+## 2026-11-25 · 联调阻塞修复：strokeId 独立编号 + ACK 字段对齐协议
+
+孙华为在 `017855d` 上用安卓存进待发队列的一笔做联调，报了两处与冻结协议 `docs/protocol.md` 不一致的问题；已修并回归。
+
+### 问题一：strokeId 被当成 opId 用
+
+- **现象**：安卓提交的笔迹 `strokeId == opId`（形如 `设备UUID:7`），服务端 crdt-core 的 `BoardIds.uuid()` 只认严格小写 UUID，直接抛 `IllegalArgumentException("strokeId must be a lowercase UUID")`，**整条 UPDATE 被拒**。
+- **协议要求**：`opId` 标识一次操作（`deviceId:counter`）；`strokeId` 是**每一笔独立的随机 UUID**（见 `docs/fixtures/add-stroke.json`）。
+- **修复**：`RoomBoardRepository` / `InMemoryBoardRepository` 提交时生成独立 `UUID.randomUUID()` 作为 `strokeId`；`opId` 不变。重发时 payload 里带着原 `strokeId`，天然沿用。
+- **连带修正**：擦除目标必须是 `strokeId`（不是 `opId`），测试里的擦除用例同步改正。
+
+### 问题二：ACK 多要求了 payloadHash
+
+- **现象**：安卓 `AckMessage` 强制要求 `payloadHash`，缺了就抛异常；`handleAck` 还比对 hash，不一致返回 `HASH_MISMATCH` 且不删待发。服务端按协议发的 ACK 只有 `roomId + opId`，于是**服务端已存好、手机却一直留在待发队列**。
+- **协议要求**：ACK 只带 `roomId + opId`，客户端只按这两项匹配删除待发。
+- **修复**：`AckMessage.payloadHash` 改为可选（保留三参构造、新增两参构造）；`handleAck` 只按 `roomId + opId` 匹配，只有对端带回校验值时才比对。
+
+### 回归
+
+- 主源码、仪器测试源码 `javac` 全量编译通过。
+- JVM 测试 25 项全绿（新增 2 项“无 payloadHash 的协议 ACK”用例）：
+
+```text
+JUnit version 4.13.2
+.........................
+OK (25 tests)
+```
+
 ## 2026-11-23 · 张01 接口交付 + 张04–张11 本地库落地
 
 ### 本轮完成
@@ -36,14 +64,14 @@
 
 1. 分工方案 §2.3 写的是 Kotlin + `suspend` + `Flow`；计划表要求 **Java 接口 + LiveData + 异步回调**（项目用 View/XML，不用 Compose），本实现按计划表落地。
 2. 方案 §2.2 列 6 张表（含 `failed_draft`），计划表“五张表”未单列草稿。**保留了 `failed_draft`**：REJECT 后草稿必须能强停重开后仍在，内存存不住，而 `BoardRepository.observeFailedDrafts` 也依赖它。共 6 张表。
-3. 内存实现的摘要用 `PreviewPayloadHasher` 占位，**不是** CanonicalCodec。真实 ACK 校验前必须换成韩16 的实现，否则两端 hash 对不上。
+3. 内存实现的摘要用 `PreviewPayloadHasher` 占位，**不是** CanonicalCodec。当前冻结协议的 ACK 不带 `payloadHash`，摘要暂不参与确认；若协议改回“带校验值”，必须换成韩16 的实现，否则两端 hash 对不上。
 
 ### 张12 交付内容
 
 `RoomBoardRepository` 把三条事务边界落在 SQLite：
 
 1. **提交**：同事务“读 device_meta → 占号 counter → 生成 opId/strokeId → 写 outbox”，提交后才回调“已保存到本机”。
-2. **ACK**：同事务“核对 payloadHash → 合入已确认 → 删 outbox”；查不到 pending 即 `DUPLICATE`，落库失败返回 `STORAGE_FAILED`（不谎报、不误删待发）。
+2. **ACK**：同事务“按 roomId + opId 定位待发 → 合入已确认 → 删 outbox”；查不到 pending 即 `DUPLICATE`，落库失败返回 `STORAGE_FAILED`（不谎报、不误删待发）。协议 ACK 不带 payloadHash，只有对端带回时才比对。
 3. **REJECT**：同事务“搬进 failed_draft → 删 outbox”，内容原样保留。
 
 另：SNAPSHOT 用 `replaceConfirmed`（删旧写新）原子替换确认态并置 `initialized`，Outbox 保留；远端 UPDATE 按并集幂等合并并推进 `maxSeenCounter`。可见画面由 `observeBoard` 派生（S\D + 待发 ADD，按 counter→deviceId→strokeId 排序）。

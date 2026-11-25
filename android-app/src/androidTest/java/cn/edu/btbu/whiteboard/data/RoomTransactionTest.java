@@ -26,6 +26,7 @@ import org.junit.runner.RunWith;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 张11 · Room 事务回滚测试（instrumentation，需真机或模拟器）。
@@ -103,7 +104,7 @@ public class RoomTransactionTest {
 
     @Test
     public void tombstoneBeforeStroke_stillHidesTheLateOldStroke() {
-        String lateStrokeId = "device-b:9";
+        String lateStrokeId = "00000000-0000-4000-8000-0000000000c9";
         dao.insertTombstone(new StrokeTombstoneEntity(ROOM, lateStrokeId, "device-a:4", 50L));
         dao.upsertStroke(StrokeEntity.from(ROOM, strokeOf(lateStrokeId, 9L, "device-b"), 60L));
 
@@ -119,12 +120,14 @@ public class RoomTransactionTest {
         dao.upsertDeviceMeta(new DeviceMetaEntity(DEVICE, 3L, 0L));
         BoardUpdate pending = updateOf(4L);
         dao.upsertOutbox(OutboxEntity.from(pending, 100L));
-        dao.upsertStroke(StrokeEntity.from(ROOM, strokeOf("device-b:1", 1L, "device-b"), 10L));
+        dao.upsertStroke(StrokeEntity.from(ROOM, strokeOf("00000000-0000-4000-8000-0000000000b1", 1L, "device-b"), 10L));
 
         dao.replaceConfirmed(
                 ROOM,
-                Collections.singletonList(StrokeEntity.from(ROOM, strokeOf("device-b:2", 2L, "device-b"), 20L)),
-                Collections.singletonList(new StrokeTombstoneEntity(ROOM, "device-b:1", "device-b:2", 20L)));
+                Collections.singletonList(StrokeEntity.from(ROOM, strokeOf("00000000-0000-4000-8000-0000000000b2", 2L, "device-b"), 20L)),
+                Collections.singletonList(new StrokeTombstoneEntity(ROOM,
+                        "00000000-0000-4000-8000-0000000000b1",
+                        "00000000-0000-4000-8000-0000000000b2", 20L)));
 
         assertEquals(1, dao.strokeCount(ROOM));
         assertEquals(1, dao.tombstoneCount(ROOM));
@@ -135,7 +138,8 @@ public class RoomTransactionTest {
 
     private static BoardUpdate updateOf(long counter) {
         String opId = cn.edu.btbu.whiteboard.data.BoardLimits.opId(DEVICE, counter);
-        Stroke stroke = strokeOf(opId, counter, DEVICE);
+        // strokeId 必须是独立的随机 UUID，不能复用 opId（协议要求，见 docs/fixtures/add-stroke.json）
+        Stroke stroke = strokeOf(UUID.randomUUID().toString(), counter, DEVICE);
         return BoardUpdate.add(ROOM, opId, counter, stroke, "hash-" + counter);
     }
 

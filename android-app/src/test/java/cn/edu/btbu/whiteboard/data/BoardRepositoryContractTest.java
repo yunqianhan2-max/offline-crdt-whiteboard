@@ -2,6 +2,7 @@ package cn.edu.btbu.whiteboard.data;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -98,7 +99,11 @@ public class BoardRepositoryContractTest {
         BoardSnapshot board = repository.observeBoard(ROOM).getValue();
         assertNotNull(board);
         assertEquals("待发的 ADD 必须立即可画", 1, board.strokeCount());
-        assertEquals(result.opIds().get(0), board.visibleStrokes().get(0).strokeId());
+        String strokeId = board.visibleStrokes().get(0).strokeId();
+        assertNotEquals("strokeId 必须独立于 opId（协议要求每笔单独 UUID）",
+                result.opIds().get(0), strokeId);
+        assertTrue("strokeId 必须是校验通过的小写 UUID",
+                strokeId.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"));
     }
 
     @Test
@@ -137,6 +142,20 @@ public class BoardRepositoryContractTest {
         repository.reportConnectionState(ConnectionState.READY);
         assertTrue("快照已落库 + READY + 待发 0 = 已同步",
                 repository.observeRoom(ROOM).getValue().isFullySynced());
+    }
+
+    @Test
+    public void ackWithoutPayloadHash_isAcceptedPerProtocol() {
+        openInitializedRoom();
+        SubmitResult submitted = submitDetached(PendingStroke.dotOf(1f, 2f));
+        String opId = submitted.opIds().get(0);
+
+        // 协议 ACK 只有 roomId + opId，不带 payloadHash（见 docs/protocol.md）
+        AckResult result = repository.handleAck(new AckMessage(ROOM, opId));
+
+        assertEquals(AckResult.CONFIRMED, result);
+        assertEquals(0, repository.observeRoom(ROOM).getValue().pendingCount());
+        assertEquals(1, repository.observeBoard(ROOM).getValue().strokeCount());
     }
 
     @Test
@@ -181,8 +200,10 @@ public class BoardRepositoryContractTest {
         for (int i = 0; i < 3; i++) {
             SubmitResult submitted = submitDetached(PendingStroke.dotOf(i, i));
             String opId = submitted.opIds().get(0);
+            // 擦除按 strokeId 定位，不能拿 opId（协议见 docs/fixtures/erase-strokes.json）
+            String strokeId = strokeIdFor(opId);
             repository.handleAck(new AckMessage(ROOM, opId, pendingHash(opId)));
-            strokeIds.add(opId);
+            strokeIds.add(strokeId);
         }
         assertEquals(3, repository.observeBoard(ROOM).getValue().strokeCount());
 
@@ -206,7 +227,7 @@ public class BoardRepositoryContractTest {
     @Test
     public void remoteUpdate_isMergedAndDeduplicated() {
         openInitializedRoom();
-        Stroke remote = new Stroke("device-b:9", "device-b", 9L, 0xFF00FF00, 6f,
+        Stroke remote = new Stroke("00000000-0000-4000-8000-0000000000d9", "device-b", 9L, 0xFF00FF00, 6f,
                 Arrays.asList(new StrokePoint(1f, 1f), new StrokePoint(2f, 2f)));
         BoardUpdate update = BoardUpdate.add(ROOM, remote.strokeId(), remote.counter(), remote, "hash-b");
 
@@ -224,11 +245,11 @@ public class BoardRepositoryContractTest {
         SubmitResult pendingResult = submitDetached(PendingStroke.dotOf(3f, 3f));
         assertNotNull(pendingResult);
 
-        Stroke remote = new Stroke("device-b:4", "device-b", 4L, 0xFF0000FF, 3f,
+        Stroke remote = new Stroke("00000000-0000-4000-8000-0000000000d4", "device-b", 4L, 0xFF0000FF, 3f,
                 Collections.singletonList(new StrokePoint(9f, 9f)));
         RoomSnapshot snapshot = new RoomSnapshot(ROOM, 1,
                 Collections.singletonList(remote),
-                Collections.singleton("device-b:1"),
+                Collections.singleton("00000000-0000-4000-8000-0000000000d1"),
                 4L,
                 1024L);
 
@@ -286,6 +307,16 @@ public class BoardRepositoryContractTest {
         for (BoardUpdate update : repository.observeOutbox(ROOM).getValue()) {
             if (update.opId().equals(opId)) {
                 return update.payloadHash();
+            }
+        }
+        throw new AssertionError("找不到待发操作: " + opId);
+    }
+
+    /** 取某条待发操作对应的 strokeId（擦除要按 strokeId 定位，不是 opId）。 */
+    private String strokeIdFor(String opId) {
+        for (BoardUpdate update : repository.observeOutbox(ROOM).getValue()) {
+            if (update.opId().equals(opId)) {
+                return update.stroke().strokeId();
             }
         }
         throw new AssertionError("找不到待发操作: " + opId);

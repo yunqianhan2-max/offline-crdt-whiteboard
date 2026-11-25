@@ -25,7 +25,7 @@ public class StrokeEntity {
     @ColumnInfo(name = "room_id")
     public String roomId = "";
 
-    /** strokeId 恒等于该操作的 opId。 */
+    /** strokeId 是独立的随机 UUID，不等于 opId（协议见 docs/fixtures/add-stroke.json）。 */
     @NonNull
     @ColumnInfo(name = "stroke_id")
     public String strokeId = "";

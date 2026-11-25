@@ -48,7 +48,8 @@ import cn.edu.btbu.whiteboard.data.model.SubmitResult;
  * <ol>
  *   <li><b>提交编辑</b>：同事务内“读 device_meta → 占号 counter → 生成 opId → 写 outbox”，
  *       事务提交后才回调“已保存到本机”。</li>
- *   <li><b>收到 ACK</b>：同事务内“核对 payloadHash → 合入已确认 → 删 outbox”；查不到 pending 即幂等返回。</li>
+ *   <li><b>收到 ACK</b>：同事务内“按 roomId + opId 定位待发 → 合入已确认 → 删 outbox”；查不到 pending 即幂等返回。
+ *       （协议 ACK 不带 payloadHash；若对端将来带回校验值才比对。）</li>
  *   <li><b>永久 REJECT</b>：同事务内“搬进 failed_draft → 删 outbox”，内容原样保留。</li>
  * </ol>
  *
@@ -249,7 +250,10 @@ public final class RoomBoardRepository implements BoardRepository {
                 long counter = meta.maxSeenCounter + 1L;
                 dao.updateMaxSeenCounter(meta.deviceId, counter);
                 String opId = BoardLimits.opId(meta.deviceId, counter);
-                Stroke built = new Stroke(opId, meta.deviceId, counter,
+                // 协议要求：strokeId 是每一笔独立的随机 UUID，与 opId 不同（见 docs/fixtures/add-stroke.json）。
+                // crdt-core 的 BoardIds.uuid 会校验它；写成 "设备:计数" 会被服务端整条拒收。
+                String strokeId = UUID.randomUUID().toString();
+                Stroke built = new Stroke(strokeId, meta.deviceId, counter,
                         stroke.color(), stroke.width(), stroke.points());
                 BoardUpdate update = BoardUpdate.add(roomId, opId, counter, built, null);
                 update = update.withPayloadHash(payloadHashFunction.hash(update));
@@ -436,7 +440,9 @@ public final class RoomBoardRepository implements BoardRepository {
                     result.set(AckResult.DUPLICATE);
                     return;
                 }
-                if (pending.payloadHash != null && !pending.payloadHash.equals(ack.payloadHash())) {
+                // 协议 ACK 只带 roomId + opId（没有 payloadHash）；只有对端带回校验值时才比对。
+                if (ack.payloadHash() != null && pending.payloadHash != null
+                        && !pending.payloadHash.equals(ack.payloadHash())) {
                     result.set(AckResult.HASH_MISMATCH);
                     return;
                 }

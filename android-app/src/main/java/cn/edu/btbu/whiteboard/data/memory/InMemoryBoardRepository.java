@@ -31,6 +31,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -218,7 +219,9 @@ public final class InMemoryBoardRepository implements BoardRepository {
             }
             long counter = ++maxSeenCounter;
             String opId = BoardLimits.opId(deviceId, counter);
-            Stroke built = new Stroke(opId, deviceId, counter, stroke.color(), stroke.width(), stroke.points());
+            // 协议要求 strokeId 是独立的随机 UUID，与 opId 不同；crdt-core 会校验 UUID 格式。
+            String strokeId = UUID.randomUUID().toString();
+            Stroke built = new Stroke(strokeId, deviceId, counter, stroke.color(), stroke.width(), stroke.points());
             if (estimateUpdateBytes(built) > BoardLimits.MAX_UPDATE_BYTES) {
                 return SubmitResult.rejected(SubmitResult.Status.TOO_LARGE,
                         "单笔太大，超过 " + BoardLimits.MAX_UPDATE_BYTES + " 字节上限");
@@ -385,7 +388,9 @@ public final class InMemoryBoardRepository implements BoardRepository {
             if (pending == null) {
                 return state.appliedOps.contains(ack.opId()) ? AckResult.DUPLICATE : AckResult.NOT_PENDING;
             }
-            if (pending.payloadHash() != null && !pending.payloadHash().equals(ack.payloadHash())) {
+            // 协议 ACK 只带 roomId + opId；只有对端带回校验值时才比对。
+            if (ack.payloadHash() != null && pending.payloadHash() != null
+                    && !pending.payloadHash().equals(ack.payloadHash())) {
                 return AckResult.HASH_MISMATCH;
             }
             if (pending.type() == OpType.ADD) {

@@ -2,6 +2,7 @@ package cn.edu.btbu.whiteboard.data;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
@@ -90,7 +91,11 @@ public class RoomBoardRepositoryTest {
         assertEquals(SubmitResult.Status.SAVED_LOCALLY, result.status());
         String opId = result.opIds().get(0);
         assertTrue("opId 必须是 deviceId:counter 形式", opId.contains(":"));
-        assertEquals("strokeId 恒等于 opId", opId, opId);
+        String strokeId = repository.observeBoard(ROOM).getValue()
+                .visibleStrokes().get(0).strokeId();
+        assertNotEquals("strokeId 必须独立于 opId（协议要求每笔单独 UUID）", opId, strokeId);
+        assertTrue("strokeId 必须是校验通过的小写 UUID",
+                strokeId.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"));
         assertEquals(1, dao.outboxCount(ROOM));
         assertEquals("待发还没 ACK，不能进已确认表", 0, dao.strokeCount(ROOM));
         assertEquals(1, dao.anyDeviceMeta().maxSeenCounter);
@@ -124,6 +129,18 @@ public class RoomBoardRepositoryTest {
         assertEquals(AckResult.DUPLICATE, repository.handleAck(new AckMessage(ROOM, opId, hash)));
         assertEquals("重复 ACK 不能再插一笔", 1, dao.strokeCount(ROOM));
         assertTrue(repository.observeRoom(ROOM).getValue().isFullySynced());
+    }
+
+    @Test
+    public void ackWithoutPayloadHash_isAcceptedPerProtocol() {
+        openInitializedRoom();
+        SubmitResult submitted = submit(PendingStroke.dotOf(1f, 2f));
+        String opId = submitted.opIds().get(0);
+
+        // 协议 ACK 只有 roomId + opId，不带 payloadHash（见 docs/protocol.md）
+        assertEquals(AckResult.CONFIRMED, repository.handleAck(new AckMessage(ROOM, opId)));
+        assertEquals(0, dao.outboxCount(ROOM));
+        assertEquals(1, dao.strokeCount(ROOM));
     }
 
     @Test
@@ -172,8 +189,10 @@ public class RoomBoardRepositoryTest {
         for (int i = 0; i < 3; i++) {
             SubmitResult result = submit(PendingStroke.dotOf(i, i));
             String opId = result.opIds().get(0);
+            // 擦除按 strokeId 定位，不能拿 opId（协议见 docs/fixtures/erase-strokes.json）
+            String strokeId = strokeIdFor(opId);
             repository.handleAck(new AckMessage(ROOM, opId, pendingHash(opId)));
-            strokeIds.add(opId);
+            strokeIds.add(strokeId);
         }
         assertEquals(3, repository.observeBoard(ROOM).getValue().strokeCount());
 
@@ -196,7 +215,7 @@ public class RoomBoardRepositoryTest {
     public void mergeRemoteUpdate_appliesOnceAndIgnoresReplay() {
         openInitializedRoom();
         cn.edu.btbu.whiteboard.data.model.Stroke remote = new cn.edu.btbu.whiteboard.data.model.Stroke(
-                "device-b:9", "device-b", 9L, 0xFF00FF00, 5f,
+                "00000000-0000-4000-8000-0000000000d9", "device-b", 9L, 0xFF00FF00, 5f,
                 Collections.singletonList(new cn.edu.btbu.whiteboard.data.model.StrokePoint(1f, 1f)));
         BoardUpdate update = BoardUpdate.add(ROOM, remote.strokeId(), remote.counter(), remote, "hash-b");
 
@@ -223,11 +242,11 @@ public class RoomBoardRepositoryTest {
         assertTrue(pending.isSavedLocally());
 
         cn.edu.btbu.whiteboard.data.model.Stroke remote = new cn.edu.btbu.whiteboard.data.model.Stroke(
-                "device-b:4", "device-b", 4L, 0xFF0000FF, 3f,
+                "00000000-0000-4000-8000-0000000000d4", "device-b", 4L, 0xFF0000FF, 3f,
                 Collections.singletonList(new cn.edu.btbu.whiteboard.data.model.StrokePoint(9f, 9f)));
         assertEquals(ApplyResult.APPLIED, repository.applySnapshot(new RoomSnapshot(
                 ROOM, 1, Collections.singletonList(remote),
-                Collections.singleton("device-b:1"), 4L, 1024L)));
+                Collections.singleton("00000000-0000-4000-8000-0000000000d1"), 4L, 1024L)));
 
         assertEquals("快照不许清掉待发", 1, dao.outboxCount(ROOM));
         assertEquals("快照笔迹 + 待发叠加", 2, repository.observeBoard(ROOM).getValue().strokeCount());
@@ -265,6 +284,16 @@ public class RoomBoardRepositoryTest {
             if (update.opId().equals(opId)) {
                 assertNotNull(update.payloadHash());
                 return update.payloadHash();
+            }
+        }
+        throw new AssertionError("找不到待发操作: " + opId);
+    }
+
+    /** 取某条待发操作对应的 strokeId（擦除要按 strokeId 定位，不是 opId）。 */
+    private String strokeIdFor(String opId) {
+        for (BoardUpdate update : repository.observeOutbox(ROOM).getValue()) {
+            if (update.opId().equals(opId)) {
+                return update.stroke().strokeId();
             }
         }
         throw new AssertionError("找不到待发操作: " + opId);

@@ -13,8 +13,9 @@ import java.util.Objects;
  * 旧的一笔要么保留、要么被擦除标记命中。所以本类一旦构造就不再可变，
  * 重发时原样发送，opId 与内容都不许变。</p>
  *
- * <p>{@code strokeId} 恒等于该操作的 {@code opId}（{@code deviceId + ":" + counter}），
- * 由 {@code BoardRepository} 分配，UI 不自己造。</p>
+ * <p>{@code strokeId} 是<b>每一笔独立的随机 UUID</b>，与 {@code opId}（{@code deviceId + ":" + counter}）
+ * 不同：{@code opId} 标识“这一次操作”，{@code strokeId} 标识“这一笔笔迹”。两者都由
+ * {@code BoardRepository} 分配，UI 不自己造（见 {@code docs/fixtures/add-stroke.json}）。</p>
  */
 public final class Stroke {
 
