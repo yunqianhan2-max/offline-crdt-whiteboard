@@ -2,14 +2,17 @@
 <resources>
     <string name="app_name">协作白板</string>
     <string name="room_page_title">白板房间</string>
-    <string name="local_room_description">本机试写。房间和笔迹保留在当前应用进程中。</string>
+    <string name="local_room_description">本机试写。重开应用后可按房间码恢复房间和笔迹。</string>
     <string name="create_local_room">创建本机房间</string>
     <string name="open_local_room">打开本机房间</string>
     <string name="room_code_hint">输入六位房间码</string>
     <string name="local_room_not_found">找不到这个本机房间，请检查房间码。</string>
+    <string name="local_room_storage_error">本机存储暂时无法打开，请重试。</string>
     <string name="local_board_title">房间 %1$s</string>
     <string name="back_to_rooms">返回房间页</string>
     <string name="wait_for_stroke">正在提交笔迹，请稍候。</string>
+    <string name="saved_locally">已保存到本机</string>
+    <string name="local_board_loading">正在读取本机笔迹…</string>
     <string name="session_strokes">本机试写 · %1$d 笔</string>
     <string name="pen_color">笔色</string>
     <string name="pen_width">线宽</string>

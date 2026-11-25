@@ -4,54 +4,32 @@ import android.app.Application;
 import android.os.Handler;
 import android.os.Looper;
 
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Random;
-import java.util.UUID;
+import androidx.room.Room;
 
 import cn.edu.btbu.whiteboard.data.BoardRepository;
-import cn.edu.btbu.whiteboard.data.memory.InMemoryBoardRepository;
-import cn.edu.btbu.whiteboard.data.memory.PreviewPayloadHasher;
-import cn.edu.btbu.whiteboard.data.model.RoomSnapshot;
+import cn.edu.btbu.whiteboard.data.CanonicalUpdateHasher;
+import cn.edu.btbu.whiteboard.data.RoomBoardRepository;
+import cn.edu.btbu.whiteboard.data.db.BoardDatabase;
 
-/** 本机试写用的内存房间，生命周期与 App 进程一致。 */
+/** 本机试写使用独立的 Room 文件库，待发记录留在试写库内。 */
 public final class PreviewRooms extends Application {
-    private static final String CODE_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
-    private static final int CODE_LENGTH = 6;
+    private static final String LOCAL_DB_NAME = "whiteboard-local.db";
 
-    private final Random random = new Random();
-    private final Map<String, String> roomIds = new HashMap<>();
+    private LocalRoomStore localRooms;
     private BoardRepository repository;
 
     @Override
     public void onCreate() {
         super.onCreate();
+        BoardDatabase database = Room.databaseBuilder(this, BoardDatabase.class, LOCAL_DB_NAME).build();
+        localRooms = new LocalRoomStore(database);
         Handler main = new Handler(Looper.getMainLooper());
-        repository = new InMemoryBoardRepository(
-                UUID.randomUUID().toString(), new PreviewPayloadHasher(), main::post);
+        repository = new RoomBoardRepository(database.boardDao(), database::runInTransaction,
+                new CanonicalUpdateHasher(), main::post);
     }
 
-    String createRoom() {
-        String code;
-        do {
-            StringBuilder candidate = new StringBuilder(CODE_LENGTH);
-            for (int i = 0; i < CODE_LENGTH; i++) {
-                candidate.append(CODE_ALPHABET.charAt(random.nextInt(CODE_ALPHABET.length())));
-            }
-            code = candidate.toString();
-        } while (roomIds.containsKey(code));
-
-        String roomId = UUID.randomUUID().toString();
-        repository.applySnapshot(new RoomSnapshot(roomId, 1, Collections.emptyList(),
-                Collections.emptySet(), 0, 0));
-        roomIds.put(code, roomId);
-        return code;
-    }
-
-    String findRoomId(String code) {
-        return roomIds.get(code.trim().toUpperCase(Locale.ROOT));
+    LocalRoomStore localRooms() {
+        return localRooms;
     }
 
     BoardRepository repository() {

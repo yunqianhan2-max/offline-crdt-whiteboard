@@ -27,9 +27,9 @@ public final class LocalBoardActivity extends ComponentActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         String roomCode = getIntent().getStringExtra(RoomActivity.EXTRA_ROOM_CODE);
+        String roomId = getIntent().getStringExtra(RoomActivity.EXTRA_ROOM_ID);
         PreviewRooms rooms = (PreviewRooms) getApplication();
-        String roomId = roomCode == null ? null : rooms.findRoomId(roomCode);
-        if (roomId == null) {
+        if (roomCode == null || roomId == null) {
             finish();
             return;
         }
@@ -76,12 +76,16 @@ public final class LocalBoardActivity extends ComponentActivity {
         binding.undoStroke.setOnClickListener(view -> board.undoLastStroke());
         board.observeBoard().observe(this, snapshot -> {
             binding.inkView.setStrokes(snapshot.visibleStrokes());
-            binding.strokeCount.setText(getString(R.string.session_strokes, snapshot.strokeCount()));
+            binding.strokeCount.setText(snapshot.initialized()
+                    ? getString(R.string.session_strokes, snapshot.strokeCount())
+                    : getString(R.string.local_board_loading));
             updateBoardControls(board);
         });
         board.observeSubmission().observe(this, result -> {
-            binding.submitStatus.setVisibility(result.isSavedLocally() ? View.GONE : View.VISIBLE);
-            binding.submitStatus.setText(result.message());
+            boolean saved = result.isSavedLocally();
+            binding.submitStatus.setTextColor(getColor(saved ? R.color.secondary_text : R.color.pen_red));
+            binding.submitStatus.setText(saved ? getString(R.string.saved_locally) : result.message());
+            binding.submitStatus.setVisibility(View.VISIBLE);
         });
     }
 
