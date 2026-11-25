@@ -65,15 +65,19 @@ public final class LocalBoardActivity extends ComponentActivity {
         board.observeSubmitting().observe(this, busy -> {
             saveInProgress.setEnabled(busy);
             binding.backToRooms.setEnabled(!busy);
-            updateUndoEnabled(board);
+            updateBoardControls(board);
         });
         binding.inkView.setOnStrokeFinished(board::addStroke);
+        binding.inkView.setOnEraseFinished(board::eraseStrokes);
+        binding.eraser.setOnCheckedChangeListener((view, enabled) -> {
+            binding.inkView.setEraserEnabled(enabled);
+            updateBoardControls(board);
+        });
         binding.undoStroke.setOnClickListener(view -> board.undoLastStroke());
         board.observeBoard().observe(this, snapshot -> {
             binding.inkView.setStrokes(snapshot.visibleStrokes());
-            binding.inkView.setEnabled(snapshot.initialized());
             binding.strokeCount.setText(getString(R.string.session_strokes, snapshot.strokeCount()));
-            updateUndoEnabled(board);
+            updateBoardControls(board);
         });
         board.observeSubmission().observe(this, result -> {
             binding.submitStatus.setVisibility(result.isSavedLocally() ? View.GONE : View.VISIBLE);
@@ -81,11 +85,17 @@ public final class LocalBoardActivity extends ComponentActivity {
         });
     }
 
-    private void updateUndoEnabled(LocalBoardModel board) {
+    private void updateBoardControls(LocalBoardModel board) {
         var snapshot = board.observeBoard().getValue();
         boolean busy = Boolean.TRUE.equals(board.observeSubmitting().getValue());
-        binding.undoStroke.setEnabled(!busy && snapshot != null
-                && snapshot.initialized() && snapshot.strokeCount() > 0);
+        boolean initialized = snapshot != null && snapshot.initialized();
+        boolean eraserEnabled = binding.eraser.isChecked();
+        binding.eraser.setEnabled(initialized && !board.isEraseInProgress());
+        binding.penColor.setEnabled(!eraserEnabled);
+        binding.penWidth.setEnabled(!eraserEnabled);
+        binding.inkView.setEnabled(initialized && !board.isEraseInProgress()
+                && (!eraserEnabled || !busy));
+        binding.undoStroke.setEnabled(!busy && initialized && snapshot.strokeCount() > 0);
     }
 
     private void configurePenStyle() {
