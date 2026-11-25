@@ -10,39 +10,45 @@ import android.util.TypedValue;
 import android.view.MotionEvent;
 import android.view.View;
 
+import androidx.annotation.NonNull;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
 import cn.edu.btbu.whiteboard.R;
 import cn.edu.btbu.whiteboard.core.InkPoint;
-import cn.edu.btbu.whiteboard.core.InkStroke;
+import cn.edu.btbu.whiteboard.data.model.PendingStroke;
+import cn.edu.btbu.whiteboard.data.model.Stroke;
+import cn.edu.btbu.whiteboard.data.model.StrokePoint;
 
 /** 在等比显示的 1000 × 1000 逻辑画布上预览手势，抬笔后提交整笔。 */
 public final class LocalInkView extends View {
     interface StrokeListener {
-        void onFinished(List<InkPoint> points, int color, float width);
+        void onFinished(PendingStroke stroke);
     }
 
-    private static final float PEN_WIDTH = 6f;
     private final RectF paper = new RectF();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final List<Path> finishedPaths = new ArrayList<>();
-    private final List<InkPoint> draft = new ArrayList<>();
+    private final List<StrokePoint> draft = new ArrayList<>();
     private final Path draftPath = new Path();
-    private final int inkColor;
     private final int paperColor;
     private final int borderColor;
     private final int hintColor;
     private final float hintSize;
     private final String emptyHint;
-    private List<InkStroke> strokes = Collections.emptyList();
+    private List<Stroke> strokes = Collections.emptyList();
     private StrokeListener listener;
     private int pointerId = MotionEvent.INVALID_POINTER_ID;
+    private int penColor;
+    private float penWidth = 6f;
+    private int draftColor;
+    private float draftWidth;
 
     public LocalInkView(Context context, AttributeSet attrs) {
         super(context, attrs);
-        inkColor = context.getColor(R.color.ink);
+        penColor = context.getColor(R.color.ink);
         paperColor = context.getColor(R.color.paper);
         borderColor = context.getColor(R.color.paper_edge);
         hintColor = context.getColor(R.color.secondary_text);
@@ -57,15 +63,20 @@ public final class LocalInkView extends View {
         this.listener = listener;
     }
 
-    void setStrokes(List<InkStroke> visible) {
+    void setPenStyle(int color, float width) {
+        penColor = color;
+        penWidth = width;
+    }
+
+    void setStrokes(List<Stroke> visible) {
         strokes = visible;
         finishedPaths.clear();
-        for (InkStroke stroke : strokes) {
+        for (Stroke stroke : strokes) {
             Path path = new Path();
-            List<InkPoint> points = stroke.getPoints();
-            path.moveTo(points.get(0).getX(), points.get(0).getY());
+            List<StrokePoint> points = stroke.points();
+            path.moveTo(points.get(0).x(), points.get(0).y());
             for (int i = 1; i < points.size(); i++) {
-                path.lineTo(points.get(i).getX(), points.get(i).getY());
+                path.lineTo(points.get(i).x(), points.get(i).y());
             }
             finishedPaths.add(path);
         }
@@ -74,6 +85,7 @@ public final class LocalInkView extends View {
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        resetDraft();
         float side = Math.min(w, h);
         float left = (w - side) / 2f;
         float top = (h - side) / 2f;
@@ -81,7 +93,7 @@ public final class LocalInkView extends View {
     }
 
     @Override
-    protected void onDraw(Canvas canvas) {
+    protected void onDraw(@NonNull Canvas canvas) {
         super.onDraw(canvas);
         if (paper.isEmpty()) {
             return;
@@ -110,21 +122,21 @@ public final class LocalInkView extends View {
         float scale = paper.width() / InkPoint.CANVAS_SIZE;
         canvas.scale(scale, scale);
         for (int i = 0; i < strokes.size(); i++) {
-            InkStroke stroke = strokes.get(i);
-            drawInk(canvas, stroke.getPoints(), finishedPaths.get(i), stroke.getColorArgb(), stroke.getWidth());
+            Stroke stroke = strokes.get(i);
+            drawInk(canvas, stroke.points(), finishedPaths.get(i), stroke.color(), stroke.width());
         }
         if (!draft.isEmpty()) {
-            drawInk(canvas, draft, draftPath, inkColor, PEN_WIDTH);
+            drawInk(canvas, draft, draftPath, draftColor, draftWidth);
         }
         canvas.restore();
     }
 
-    private void drawInk(Canvas canvas, List<InkPoint> points, Path path, int color, float width) {
+    private void drawInk(Canvas canvas, List<StrokePoint> points, Path path, int color, float width) {
         paint.setColor(color);
         if (points.size() == 1) {
-            InkPoint dot = points.get(0);
+            StrokePoint dot = points.get(0);
             paint.setStyle(Paint.Style.FILL);
-            canvas.drawCircle(dot.getX(), dot.getY(), width / 2f, paint);
+            canvas.drawCircle(dot.x(), dot.y(), width / 2f, paint);
         } else {
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(width);
@@ -136,11 +148,13 @@ public final class LocalInkView extends View {
     public boolean onTouchEvent(MotionEvent event) {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
-                if (!paper.contains(event.getX(), event.getY())) {
+                if (!isEnabled() || !paper.contains(event.getX(), event.getY())) {
                     return false;
                 }
                 resetDraft();
                 pointerId = event.getPointerId(0);
+                draftColor = penColor;
+                draftWidth = penWidth;
                 addPoint(event.getX(), event.getY());
                 break;
             case MotionEvent.ACTION_MOVE:
@@ -155,8 +169,8 @@ public final class LocalInkView extends View {
                 }
                 addPoint(event.getX(index), event.getY(index));
                 if (event.getActionMasked() == MotionEvent.ACTION_UP) {
-                    if (listener != null) {
-                        listener.onFinished(new ArrayList<>(draft), inkColor, PEN_WIDTH);
+                    if (listener != null && (event.getFlags() & MotionEvent.FLAG_CANCELED) == 0) {
+                        listener.onFinished(new PendingStroke(draftColor, draftWidth, draft));
                     }
                     if (draft.size() == 1) {
                         performClick();
@@ -182,7 +196,7 @@ public final class LocalInkView extends View {
     private void addPoint(float x, float y) {
         int logicalX = coordinate(x - paper.left);
         int logicalY = coordinate(y - paper.top);
-        InkPoint point = new InkPoint(logicalX, logicalY);
+        StrokePoint point = new StrokePoint(logicalX, logicalY);
         if (draft.isEmpty()) {
             draftPath.moveTo(logicalX, logicalY);
         } else if (point.equals(draft.get(draft.size() - 1))) {

@@ -22,9 +22,9 @@
             android:orientation="vertical">
 
             <TextView
+                android:id="@+id/board_title"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="@string/local_board_title"
                 android:textColor="@color/ink"
                 android:textSize="24sp"
                 android:textStyle="bold" />
@@ -38,6 +38,40 @@
         </LinearLayout>
 
         <Button
+            android:id="@+id/back_to_rooms"
+            style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:text="@string/back_to_rooms"
+            android:textAllCaps="false" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="20dp"
+        android:paddingEnd="12dp">
+
+        <Spinner
+            android:id="@+id/pen_color"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:contentDescription="@string/pen_color"
+            android:entries="@array/pen_colors" />
+
+        <Spinner
+            android:id="@+id/pen_width"
+            android:layout_width="0dp"
+            android:layout_height="48dp"
+            android:layout_weight="1"
+            android:contentDescription="@string/pen_width"
+            android:entries="@array/pen_widths" />
+
+        <Button
             android:id="@+id/undo_stroke"
             style="?android:attr/borderlessButtonStyle"
             android:layout_width="wrap_content"
@@ -48,11 +82,22 @@
             android:textAllCaps="false" />
     </LinearLayout>
 
+    <TextView
+        android:id="@+id/submit_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:textColor="@color/pen_red"
+        android:visibility="gone" />
+
     <cn.edu.btbu.whiteboard.ui.LocalInkView
         android:id="@+id/ink_view"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_margin="16dp"
         android:layout_weight="1"
+        android:enabled="false"
         android:contentDescription="@string/drawing_surface" />
 </LinearLayout>

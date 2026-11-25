@@ -1,41 +1,77 @@
 package cn.edu.btbu.whiteboard.ui;
 
+import androidx.lifecycle.LiveData;
+import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
 import java.util.Collections;
 import java.util.List;
-import java.util.UUID;
 
-import cn.edu.btbu.whiteboard.core.BoardState;
-import cn.edu.btbu.whiteboard.core.InkDelta;
-import cn.edu.btbu.whiteboard.core.InkPoint;
-import cn.edu.btbu.whiteboard.core.InkStroke;
-import cn.edu.btbu.whiteboard.core.MergeEngine;
+import cn.edu.btbu.whiteboard.data.BoardRepository;
+import cn.edu.btbu.whiteboard.data.model.BoardSnapshot;
+import cn.edu.btbu.whiteboard.data.model.PendingStroke;
+import cn.edu.btbu.whiteboard.data.model.Stroke;
+import cn.edu.btbu.whiteboard.data.model.SubmitResult;
 
-/** 独立的本机会话，旋转屏幕时保留；其中的操作不会进入协作房间的待发队列。 */
 public final class LocalBoardModel extends ViewModel {
-    private static final String ROOM = "local-session";
+    private BoardRepository repository;
+    private String roomId;
+    private int pendingSubmissions;
+    private final MutableLiveData<Boolean> submitting = new MutableLiveData<>(false);
+    private final MutableLiveData<SubmitResult> submission = new MutableLiveData<>();
 
-    private final String replicaId = UUID.randomUUID().toString();
-    private BoardState state = BoardState.empty(ROOM);
-
-    List<InkStroke> visibleStrokes() {
-        return state.getVisibleStrokes();
+    void bind(BoardRepository repository, String roomId) {
+        if (this.repository == null) {
+            this.repository = repository;
+            this.roomId = roomId;
+            repository.openRoom(roomId);
+        }
     }
 
-    void addStroke(List<InkPoint> points, int color, float width) {
-        InkStroke stroke = new InkStroke(UUID.randomUUID().toString(), replicaId,
-                state.nextCounter(0), color, width, points);
-        state = MergeEngine.apply(state, InkDelta.add(ROOM, stroke));
+    LiveData<BoardSnapshot> observeBoard() {
+        return repository.observeBoard(roomId);
+    }
+
+    LiveData<SubmitResult> observeSubmission() {
+        return submission;
+    }
+
+    LiveData<Boolean> observeSubmitting() {
+        return submitting;
+    }
+
+    void addStroke(PendingStroke stroke) {
+        beginSubmission();
+        repository.submitStroke(roomId, stroke, this::finishSubmission);
     }
 
     void undoLastStroke() {
-        List<InkStroke> visible = visibleStrokes();
-        if (visible.isEmpty()) {
-            return;
+        BoardSnapshot snapshot = observeBoard().getValue();
+        if (pendingSubmissions == 0 && snapshot != null && snapshot.strokeCount() > 0) {
+            List<Stroke> visible = snapshot.visibleStrokes();
+            String lastId = visible.get(visible.size() - 1).strokeId();
+            beginSubmission();
+            repository.submitErase(roomId, Collections.singleton(lastId), this::finishSubmission);
         }
-        String lastId = visible.get(visible.size() - 1).getStrokeId();
-        state = MergeEngine.apply(state, InkDelta.erase(ROOM, replicaId,
-                state.nextCounter(0), Collections.singleton(lastId)));
+    }
+
+    private void beginSubmission() {
+        if (pendingSubmissions++ == 0) {
+            submitting.setValue(true);
+        }
+    }
+
+    private void finishSubmission(SubmitResult result) {
+        submission.setValue(result);
+        if (--pendingSubmissions == 0) {
+            submitting.setValue(false);
+        }
+    }
+
+    @Override
+    protected void onCleared() {
+        if (repository != null) {
+            repository.closeRoom();
+        }
     }
 }

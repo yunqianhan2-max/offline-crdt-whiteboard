@@ -4,6 +4,8 @@
     <color name="paper">#FFFFFF</color>
     <color name="paper_edge">#C6D0CB</color>
     <color name="ink">#193D38</color>
+    <color name="pen_blue">#2158A5</color>
+    <color name="pen_red">#A63431</color>
     <color name="secondary_text">#4F645D</color>
     <color name="tool_accent">#176454</color>
 </resources>

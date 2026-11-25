@@ -6,7 +6,7 @@
 
 在 Android Studio 打开含 `settings.gradle` 的 `offline-crdt-whiteboard` 目录，使用项目自带的 Gradle Wrapper，并安装 Android SDK Platform 35。点击 **File → Sync Project with Gradle Files**。同步完成后，在顶部运行配置中选择 **协作白板**，设备选择 **Pixel_7** 或其他 API 24 及以上的模拟器，点击 **Run ▶**。
 
-启动后进入“本机白板”。在白色画布上拖动或轻点即可书写，点“撤销上一笔”会通过共享 CRDT 撤销最近一条可见笔迹。旋转屏幕保留当前会话。此入口在内存中保存会话，正式房间的 Room 持久化和跨设备同步待接入。
+启动后点“创建本机房间”，在白板上选择笔色和线宽，再拖动或轻点书写。点“撤销上一笔”会提交整笔擦除。返回房间页后可按房间码重新打开，旋转屏幕也会保留画面。当前为内存试写，结束应用进程后房间清空。
 
 在 Windows 上也可以从仓库根目录执行以下命令，生成 `android-app/build/outputs/apk/debug/android-app-debug.apk`。
 
@@ -26,16 +26,31 @@
 
 ## 接入画布、手机同步层和服务端
 
-Android 模块已经依赖 `:crdt-core`。服务端接入时可以在其 Gradle 依赖中加入 `implementation project(':crdt-core')`。下面四行对应抬笔提交、收到快照、合并和重绘。重连时的 `local` 应从已有本地数据恢复。
+Android 模块已经依赖 `:crdt-core`。服务端接入时可以在其 Gradle 依赖中加入 `implementation project(':crdt-core')`。下面的示例演示抬笔提交、合并快照和取得绘制顺序。重连时的 `local` 应从已有本地数据恢复。
 
 ```java
-local = MergeEngine.apply(local, InkDelta.add(roomId, stroke));
-BoardState snapshot = MergeEngine.fromSnapshot(roomId, allStrokes, tombstones, maxSeenCounter);
-local = MergeEngine.merge(local, snapshot);
-List<InkStroke> bottomToTop = local.getVisibleStrokes();
+import java.util.Collection;
+import java.util.List;
+
+import cn.edu.btbu.whiteboard.core.BoardState;
+import cn.edu.btbu.whiteboard.core.InkDelta;
+import cn.edu.btbu.whiteboard.core.InkStroke;
+import cn.edu.btbu.whiteboard.core.MergeEngine;
+
+class BoardMergeExample {
+    static List<InkStroke> mergeForDisplay(
+            BoardState local, InkStroke stroke, Collection<InkStroke> allStrokes,
+            Collection<String> tombstones, long maxSeenCounter) {
+        String roomId = local.getRoomId();
+        local = MergeEngine.apply(local, InkDelta.add(roomId, stroke));
+        BoardState snapshot = MergeEngine.fromSnapshot(
+                roomId, allStrokes, tombstones, maxSeenCounter);
+        return MergeEngine.merge(local, snapshot).getVisibleStrokes();
+    }
+}
 ```
 
-- **李康**将触点转换成逻辑坐标，抬笔时构造 `InkStroke`，画布按 `getVisibleStrokes()` 的顺序绘制。
+- **李康**将触点转换成逻辑坐标，抬笔时构造 `PendingStroke` 并交给 `BoardRepository`，画布按 `BoardSnapshot.visibleStrokes()` 的顺序绘制。
 - **孙华为**将同房间的增量交给 `MergeEngine.apply`，用完整笔迹、擦除标记和房间计数生成快照。业务数据和去重记录提交后再回 ACK。
 - **张凌昊**在 Room 事务中分配计数、保存业务行和待发操作。重连后用 `MergeEngine.merge` 合并本地与快照，再按原操作号补发。
 
