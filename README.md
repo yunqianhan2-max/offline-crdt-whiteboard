@@ -6,7 +6,7 @@
 
 在 Android Studio 打开含 `settings.gradle` 的 `offline-crdt-whiteboard` 目录，使用项目自带的 Gradle Wrapper，并安装 Android SDK Platform 35。点击 **File → Sync Project with Gradle Files**。同步完成后，在顶部运行配置中选择 **协作白板**，设备选择 **Pixel_7** 或其他 API 24 及以上的模拟器，点击 **Run ▶**。
 
-启动后点“创建本机房间”，在白板上选择笔色和线宽，再拖动或轻点书写。点“撤销上一笔”会提交整笔擦除。返回房间页后可按房间码重新打开，旋转屏幕也会保留画面。当前为内存试写，结束应用进程后房间清空。
+启动后点“创建本机房间”，在白板上选择笔色和线宽，再拖动或轻点书写。点“撤销上一笔”会提交整笔擦除。出现“已保存到本机”后，即使结束应用进程，也能用房间码恢复房间和画面。本机试写使用独立的 Room 文件库。
 
 在 Windows 上也可以从仓库根目录执行以下命令，生成 `android-app/build/outputs/apk/debug/android-app-debug.apk`。
 
