@@ -11,7 +11,9 @@ import cn.edu.btbu.whiteboard.data.BoardRepository;
 import cn.edu.btbu.whiteboard.data.RoomBoardRepository;
 import cn.edu.btbu.whiteboard.data.db.BoardDatabase;
 import cn.edu.btbu.whiteboard.sync.CrdtPayloadHasher;
+import cn.edu.btbu.whiteboard.sync.OkHttpSyncTransport;
 import cn.edu.btbu.whiteboard.sync.RoomApi;
+import cn.edu.btbu.whiteboard.sync.SyncClient;
 import cn.edu.btbu.whiteboard.ui.PreviewRooms;
 import okhttp3.OkHttpClient;
 
@@ -106,6 +108,30 @@ public final class WhiteboardApp extends Application {
 
     public String serverBaseUrl() {
         return serverBaseUrl;
+    }
+
+    /**
+     * 给李康：按当前服务地址建一个会话客户端。
+     *
+     * <p>同一个房间只用一个实例；切房调用 {@link SyncClient#open(String)} 会开新代次，
+     * 旧连接的回调自动作废。</p>
+     */
+    public SyncClient createSyncClient() {
+        return new SyncClient(boardRepository, new OkHttpSyncTransport(), syncUrl());
+    }
+
+    /** http(s)://host:port → ws(s)://host:port/ws/board */
+    private String syncUrl() {
+        String base = serverBaseUrl;
+        String ws;
+        if (base.startsWith("https://")) {
+            ws = "wss://" + base.substring("https://".length());
+        } else if (base.startsWith("http://")) {
+            ws = "ws://" + base.substring("http://".length());
+        } else {
+            ws = base;
+        }
+        return ws + "/ws/board";
     }
 
     /** 联调时切换服务地址（真机用电脑局域网 IP）。 */

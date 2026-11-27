@@ -9,8 +9,10 @@ import androidx.arch.core.executor.TaskExecutor;
 
 import cn.edu.btbu.whiteboard.data.BoardRepository;
 import cn.edu.btbu.whiteboard.data.memory.InMemoryBoardRepository;
+import cn.edu.btbu.whiteboard.data.model.ApplyResult;
 import cn.edu.btbu.whiteboard.data.model.ConnectionState;
 import cn.edu.btbu.whiteboard.data.model.PendingStroke;
+import cn.edu.btbu.whiteboard.data.model.RoomSnapshot;
 import cn.edu.btbu.whiteboard.data.model.SubmitResult;
 
 import org.junit.After;
@@ -182,7 +184,92 @@ public class SyncClientTest {
         assertTrue("失败后应主动断开通道", transport.closed);
     }
 
+    // ------------------------------------------------------------ 张17：待发队列补发
+
+    @Test
+    public void pendingOutbox_isSentAfterSnapshot() {
+        openInitializedRepository();
+        SubmitResult submitted = submitAndWait(PendingStroke.dotOf(10f, 20f));
+        String opId = submitted.opIds().get(0);
+
+        client.open(ROOM);
+        transport.listener.onOpen();
+        transport.listener.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
+
+        assertEquals("JOIN + 一条补发", 2, transport.sent.size());
+        String flushed = transport.sent.get(1);
+        assertTrue(flushed.contains("\"type\":\"UPDATE\""));
+        assertTrue(flushed.contains(opId));
+    }
+
+    @Test
+    public void allPendingAreSentInCounterOrder() {
+        openInitializedRepository();
+        SubmitResult first = submitAndWait(PendingStroke.dotOf(1f, 1f));
+        SubmitResult second = submitAndWait(PendingStroke.dotOf(2f, 2f));
+
+        client.open(ROOM);
+        transport.listener.onOpen();
+        transport.listener.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
+
+        assertEquals("JOIN + 两条补发", 3, transport.sent.size());
+        assertTrue(transport.sent.get(1).contains(first.opIds().get(0)));
+        assertTrue(transport.sent.get(2).contains(second.opIds().get(0)));
+    }
+
+    @Test
+    public void newSubmissionAfterReady_isSentImmediately() {
+        client.open(ROOM);
+        transport.listener.onOpen();
+        transport.listener.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
+        int afterSnapshot = transport.sent.size();
+
+        SubmitResult submitted = submitAndWait(PendingStroke.dotOf(3f, 3f));
+
+        assertEquals(afterSnapshot + 1, transport.sent.size());
+        assertTrue(transport.sent.get(transport.sent.size() - 1)
+                .contains(submitted.opIds().get(0)));
+    }
+
+    @Test
+    public void acknowledgedOp_isNotResentInSameSession() {
+        client.open(ROOM);
+        transport.listener.onOpen();
+        transport.listener.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
+        SubmitResult first = submitAndWait(PendingStroke.dotOf(5f, 5f));
+        String opId = first.opIds().get(0);
+
+        transport.listener.onMessage(ackJson(opId));
+        int sentBefore = countUpdatesFor(opId);
+
+        // 再写一笔会刷新待发队列，已确认的那条不应重发
+        submitAndWait(PendingStroke.dotOf(6f, 6f));
+
+        assertEquals("同一次会话里已确认的操作不应重发", sentBefore, countUpdatesFor(opId));
+    }
+
     // ------------------------------------------------------------ helpers
+
+    /** 模拟“上一次会话已经落过快照”，这样离线提交才有合法房间可用。 */
+    private void openInitializedRepository() {
+        repository.openRoom(ROOM);
+        assertEquals(ApplyResult.APPLIED, repository.applySnapshot(new RoomSnapshot(
+                ROOM, 1, Collections.emptyList(), Collections.emptySet(), 0L, 0L)));
+    }
+
+    private String ackJson(String opId) {
+        return "{\"version\":1,\"type\":\"ACK\",\"roomId\":\"" + ROOM + "\",\"opId\":\"" + opId + "\"}";
+    }
+
+    private int countUpdatesFor(String opId) {
+        int count = 0;
+        for (String text : transport.sent) {
+            if (text.contains("\"type\":\"UPDATE\"") && text.contains(opId)) {
+                count++;
+            }
+        }
+        return count;
+    }
 
     private String addStrokeJson() {
         return "{\"version\":1,\"type\":\"UPDATE\",\"roomId\":\"" + ROOM + "\","

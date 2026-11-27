@@ -1,5 +1,43 @@
 # 张凌昊 · 数据层与同步开发日志
 
+## 2026-11-27 · 张17 待发队列补发 + 跟随新操作
+
+同步链路补上最后一段：快照落库后，把 Outbox 真正发出去，并持续跟随本地新操作。
+
+### 做法
+
+- 快照 APPLIED（READY）后，在主线程订阅 `repository.observeOutbox(roomId)`：
+  1. 订阅会立刻推送现有队列 → 按 **counter 升序**逐条补发；
+  2. 之后本地每产生一条新操作，同一订阅再次推送 → 立即发出；
+  3. 同一次会话内每个 `opId` 只发一次（`sentOpIds`）；重连开新会话时清空重发——
+     服务端按 `opId` 幂等，重发安全（对应 T06）。
+- 失败处理：编码失败只记录 `lastError` 并跳过该条，不打断会话；`transport.send` 抛异常
+  则停会话并置 `ConnectionState.ERROR`（不假同步）。
+- 退订：`close()` / `fail()` 在主线程 `removeObserver`，避免泄漏与旧代次回调。
+- `WhiteboardApp` 新增 `createSyncClient()`：按 `serverBaseUrl` 生成
+  `ws(s)://host:port/ws/board`，供李康在进房时调用。
+
+### 回归
+
+```text
+:android-app:assembleDebug      BUILD SUCCESSFUL
+:android-app:testDebugUnitTest  63 项 / 0 失败
+  BoardRepositoryContractTest  13
+  CanonicalUpdateHasherTest     2
+  RoomBoardRepositoryTest      13
+  ProtocolCodecTest            13
+  RoomApiTest                   6
+  SyncClientTest               11   ← 新增 4 项补发用例
+  StrokeHitTestTest             5
+```
+
+### 仍缺
+
+- 张18：网络状态监听与断线唤醒
+- 张19：重连退避、超时、旧会话清理
+- 张20：SyncClient 完整重试/会话隔离测试
+- 页面侧接入 `SyncClient`（李17/李18/李21）
+
 ## 2026-11-25 · 清理分支 + 张13 房间接口 + 张14 应用装配
 
 ### 清理
