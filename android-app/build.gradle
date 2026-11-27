@@ -41,6 +41,8 @@ dependencies {
     implementation 'androidx.lifecycle:lifecycle-livedata:2.8.7'
     implementation 'androidx.room:room-runtime:2.6.1'
     annotationProcessor 'androidx.room:room-compiler:2.6.1'
+    // 张13/张16 的 REST 与 WebSocket 都在主源码里用 OkHttp（原先只在 androidTest 声明过）。
+    implementation 'com.squareup.okhttp3:okhttp:3.14.9'
 
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
