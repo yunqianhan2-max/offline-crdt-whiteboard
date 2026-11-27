@@ -175,7 +175,7 @@ public final class SyncMessageCodec {
                 int32(stroke.get("colorArgb"), "colorArgb"), number(stroke.get("width"), "width").getAsFloat(), points);
     }
 
-    private static JsonObject writeStroke(InkStroke stroke) {
+    static JsonObject writeStroke(InkStroke stroke) {
         JsonObject value = new JsonObject();
         value.addProperty("strokeId", stroke.getStrokeId());
         value.addProperty("deviceId", stroke.getDeviceId());
@@ -203,7 +203,7 @@ public final class SyncMessageCodec {
         return ids;
     }
 
-    private static JsonArray writeIds(Collection<String> ids) {
+    static JsonArray writeIds(Collection<String> ids) {
         JsonArray values = new JsonArray();
         for (String id : new TreeSet<>(ids)) {
             values.add(id);

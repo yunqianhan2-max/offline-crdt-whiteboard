@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "roomId": "42",
+  "cases": [
+    {
+      "frames": [],
+      "visibleIdsBottomToTop": [],
+      "sha256": "32ea4fe8282a08819106236bcafa4021b133030caed53b736392ad08e8d25457"
+    },
+    {
+      "frames": ["add-blue.json", "add-stroke.json", "add-blue.json"],
+      "visibleIdsBottomToTop": ["00000000-0000-4000-8000-000000000101", "00000000-0000-4000-8000-000000000102"],
+      "sha256": "74d41080c0d70211d25d17f5e708fb7bbffe8283c0e67f0c414930f2d714b724"
+    },
+    {
+      "frames": ["erase-strokes.json", "add-stroke.json", "add-stroke.json"],
+      "visibleIdsBottomToTop": [],
+      "sha256": "af1b62da74c6f3e84649a0bf4f39875fd0ece1cf004502a9c41210f42daccfe3"
+    },
+    {
+      "frames": ["erase-strokes.json", "add-stroke.json", "room-snapshot.json", "add-blue.json", "room-snapshot.json"],
+      "visibleIdsBottomToTop": ["00000000-0000-4000-8000-000000000102"],
+      "sha256": "510367bae4727201c60b8ce20379f39f5e709ac4f01348ae036205253abaa863"
+    }
+  ]
+}

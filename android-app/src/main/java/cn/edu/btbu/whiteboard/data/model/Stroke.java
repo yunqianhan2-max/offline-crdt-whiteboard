@@ -1,5 +1,7 @@
 package cn.edu.btbu.whiteboard.data.model;
 
+import cn.edu.btbu.whiteboard.core.StrokeDrawOrder;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -21,6 +23,8 @@ public final class Stroke {
 
     public static final int DEFAULT_COLOR = 0xFF000000;
     public static final float DEFAULT_WIDTH = 4.0f;
+    private static final Comparator<Stroke> DRAW_ORDER =
+            StrokeDrawOrder.forStrokes(Stroke::counter, Stroke::deviceId, Stroke::strokeId);
 
     private final String strokeId;
     private final String deviceId;
@@ -91,9 +95,7 @@ public final class Stroke {
      * UI 直接按这个顺序遍历绘制即可，不要用手机墙上时间排序。
      */
     public static Comparator<Stroke> drawingOrder() {
-        return Comparator.comparingLong(Stroke::counter)
-                .thenComparing(Stroke::deviceId)
-                .thenComparing(Stroke::strokeId);
+        return DRAW_ORDER;
     }
 
     @Override

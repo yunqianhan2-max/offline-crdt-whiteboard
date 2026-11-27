@@ -30,6 +30,16 @@
 
 绘制时从全部笔迹里排除已擦编号，依次按 **逻辑计数（数字）、设备 UUID（字符序）、笔迹 UUID（字符序）** 升序排列，后画的覆盖在上层。UUID 使用固定的小写格式，字符序与系统语言无关。用手机时间或数组到达顺序排笔都会使两台手机出现不同的覆盖效果。
 
+## 完整房间状态的 SHA-256
+
+手机和服务端把同一房间合并后的 `BoardState` 传给 `CanonicalCodec.sha256(state)`，返回 64 位小写十六进制字符串。需要定位差异时，`CanonicalCodec.encode(state)` 可取出摘要对应的 UTF-8 JSON 字节。运行状态、待发条数、设备本地计数和保存时间不参与计算。
+
+v1 紧凑 JSON 无 BOM、缩进或末尾换行。根字段依次为 `version`、`roomId`、`strokes`、`tombstones`、`maxSeenCounter`。全部笔迹按笔迹 UUID 升序写入，包含已擦笔迹。每笔依次写 `strokeId`、`deviceId`、`orderCounter`、`colorArgb`、`width`、`points`，保留点的采样顺序。擦除标记按 UUID 升序写入，包含原笔尚未送达的编号。画布显示时仍按绘制层级排序。
+
+计数、颜色和坐标均为十进制整数。笔宽先解释为 Java `float`，再按 `new BigDecimal((double) width).stripTrailingZeros().toString()` 写作 JSON 数字。例如 `4` 和 `4.0` 的规范形式都是 `4`，`0.1f` 的规范形式是 `0.100000001490116119384765625`。房间摘要只用于整板状态比对；单次 UPDATE 的保存回执仍按 `roomId` 和 `opId` 匹配。
+
+每个用例从空房间开始，按 `frames` 顺序处理样本，再核对从底到顶的可见笔迹 ID 和完整摘要。两个空白画面也可能有不同摘要，例如其中一个已经保存了擦除标记。四组预期结果见[房间状态对照样本](fixtures/expected-board.json)。
+
 ## 队友怎样用样本核对
 
 1. 李康将 [新增样本](fixtures/add-stroke.json) 的三个点连起来，应得到笔宽 6.5 的红线，经过逻辑坐标 (136, 192)。
