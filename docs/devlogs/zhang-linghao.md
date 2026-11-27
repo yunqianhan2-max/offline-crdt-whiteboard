@@ -60,7 +60,7 @@
 
 ### 附带
 
-- `sync/CrdtPayloadHasher.java`：`payloadHash` 改用 `crdt-core` 的 `SyncMessageCodec.encodeUpdate` 规范字节 + SHA-256，替代 `PreviewPayloadHasher` 占位实现。
+- ~~`sync/CrdtPayloadHasher.java`~~：原先我写了一个规范摘要适配器；韩云倩随后在 `data/CanonicalUpdateHasher` 提供了等价实现，已删掉我的重复版本，`WhiteboardApp` 改用她的。
 - `android-app/build.gradle` 补 `implementation 'com.squareup.okhttp3:okhttp:3.14.9'`（张13/张16 的主源码都要用）。
 - 对齐韩云倩的修订：`AckMessage` 只有 `roomId` + `opId`，`ProtocolCodec.decodeAck` 已跟随。
 

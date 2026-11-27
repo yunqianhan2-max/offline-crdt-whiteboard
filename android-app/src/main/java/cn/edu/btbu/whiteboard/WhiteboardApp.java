@@ -8,9 +8,9 @@ import android.os.Looper;
 import java.util.concurrent.TimeUnit;
 
 import cn.edu.btbu.whiteboard.data.BoardRepository;
+import cn.edu.btbu.whiteboard.data.CanonicalUpdateHasher;
 import cn.edu.btbu.whiteboard.data.RoomBoardRepository;
 import cn.edu.btbu.whiteboard.data.db.BoardDatabase;
-import cn.edu.btbu.whiteboard.sync.CrdtPayloadHasher;
 import cn.edu.btbu.whiteboard.sync.OkHttpSyncTransport;
 import cn.edu.btbu.whiteboard.sync.RoomApi;
 import cn.edu.btbu.whiteboard.sync.SyncClient;
@@ -65,7 +65,7 @@ public final class WhiteboardApp extends Application {
         boardRepository = new RoomBoardRepository(
                 database.boardDao(),
                 database::runInTransaction,
-                new CrdtPayloadHasher(),
+                new CanonicalUpdateHasher(),
                 this::runOnMain);
 
         roomApi = new RoomApi(httpClient, serverBaseUrl, this::runOnMain);
