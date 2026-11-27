@@ -16,6 +16,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.ViewModelProvider;
 
 import cn.edu.btbu.whiteboard.R;
+import cn.edu.btbu.whiteboard.WhiteboardApp;
 import cn.edu.btbu.whiteboard.databinding.ActivityLocalBoardBinding;
 
 public final class LocalBoardActivity extends ComponentActivity {
@@ -28,7 +29,7 @@ public final class LocalBoardActivity extends ComponentActivity {
         super.onCreate(savedInstanceState);
         String roomCode = getIntent().getStringExtra(RoomActivity.EXTRA_ROOM_CODE);
         String roomId = getIntent().getStringExtra(RoomActivity.EXTRA_ROOM_ID);
-        PreviewRooms rooms = (PreviewRooms) getApplication();
+        PreviewRooms rooms = WhiteboardApp.from(this).previewRooms();
         if (roomCode == null || roomId == null) {
             finish();
             return;

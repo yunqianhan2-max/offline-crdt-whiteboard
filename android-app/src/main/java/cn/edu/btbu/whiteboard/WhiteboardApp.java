@@ -12,6 +12,7 @@ import cn.edu.btbu.whiteboard.data.RoomBoardRepository;
 import cn.edu.btbu.whiteboard.data.db.BoardDatabase;
 import cn.edu.btbu.whiteboard.sync.CrdtPayloadHasher;
 import cn.edu.btbu.whiteboard.sync.RoomApi;
+import cn.edu.btbu.whiteboard.ui.PreviewRooms;
 import okhttp3.OkHttpClient;
 
 /**
@@ -37,7 +38,7 @@ public final class WhiteboardApp extends Application {
     /** 模拟器访问宿主机 {@code 127.0.0.1} 的别名；真机需换成局域网 IP。 */
     public static final String DEFAULT_SERVER_BASE_URL = "http://10.0.2.2:8080";
 
-    private static volatile WhiteboardApp instance;
+    private PreviewRooms previewRooms;
 
     /** 回调统一回到主线程（Application 没有 Activity 的 runOnUiThread）。 */
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -50,7 +51,7 @@ public final class WhiteboardApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
-        instance = this;
+        previewRooms = new PreviewRooms(this);
 
         httpClient = new OkHttpClient.Builder()
                 .connectTimeout(8, TimeUnit.SECONDS)
@@ -79,16 +80,16 @@ public final class WhiteboardApp extends Application {
         if (application instanceof WhiteboardApp) {
             return (WhiteboardApp) application;
         }
-        WhiteboardApp local = instance;
-        if (local != null) {
-            return local;
-        }
         throw new IllegalStateException(
                 "WhiteboardApp 未登记：请在 AndroidManifest 的 <application> 上添加 android:name=\".WhiteboardApp\"");
     }
 
     public BoardRepository boardRepository() {
         return boardRepository;
+    }
+
+    public PreviewRooms previewRooms() {
+        return previewRooms;
     }
 
     public RoomApi roomApi() {

@@ -6,6 +6,7 @@ import android.os.Bundle;
 import androidx.activity.ComponentActivity;
 import androidx.lifecycle.ViewModelProvider;
 
+import cn.edu.btbu.whiteboard.WhiteboardApp;
 import cn.edu.btbu.whiteboard.data.db.RoomEntity;
 import cn.edu.btbu.whiteboard.databinding.ActivityRoomBinding;
 
@@ -22,7 +23,7 @@ public final class RoomActivity extends ComponentActivity {
         binding = ActivityRoomBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
-        LocalRoomStore rooms = ((PreviewRooms) getApplication()).localRooms();
+        LocalRoomStore rooms = WhiteboardApp.from(this).previewRooms().localRooms();
         entry = new ViewModelProvider(this).get(RoomEntryModel.class);
         binding.createRoom.setOnClickListener(view -> {
             binding.roomCode.setError(null);
