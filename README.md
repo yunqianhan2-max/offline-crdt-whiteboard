@@ -20,13 +20,15 @@
 .\gradlew.bat :crdt-core:test :android-app:testDebugUnitTest
 ```
 
-`crdt-core` 用 Java 8 API 和字节码构建，算法代码只依赖 Java 标准库。上面的测试运行于 JVM，Gradle 在首次构建时会下载所需依赖。
+`crdt-core` 使用 Java 8 API 和字节码，合并算法使用标准库，协议编解码和摘要编码使用 Gson。上面的测试运行于 JVM，Gradle 在首次构建时会下载所需依赖。
 
-工程使用 Gradle 9.5.0、Android Gradle Plugin 9.3.2 和 `compileSdk 35`，本机使用 JDK 25.0.2 构建。服务端分支使用 Spring Boot 4.0.10，已有 HTTP 探活和 WebSocket 开发回显测试。
+工程使用 Gradle 9.5.0、Android Gradle Plugin 9.3.3 和 `compileSdk 35`，本机使用 JDK 25.0.2 构建。主线已包含 Spring Boot 4.0.10 服务、房间 REST、正式 WebSocket 和 MySQL 持久化。Android 当前启动的是本机房间页面。首次快照客户端和联网房间接口已合入，页面接入和待发操作的主动发送仍在开发。
+
+共享算法的固定种子回归、MySQL 双会话测试和 Android 模拟器实测见[联调记录与复跑命令](docs/tests/online-integration.md)。
 
 ## 接入画布、手机同步层和服务端
 
-Android 模块已经依赖 `:crdt-core`。服务端接入时可以在其 Gradle 依赖中加入 `implementation project(':crdt-core')`。下面的示例演示抬笔提交、合并快照和取得绘制顺序。重连时的 `local` 应从已有本地数据恢复。
+Android 和服务端模块都依赖 `:crdt-core`。下面的示例演示抬笔提交、合并快照和取得绘制顺序。重连时的 `local` 应从已有本地数据恢复。
 
 ```java
 import java.util.Collection;

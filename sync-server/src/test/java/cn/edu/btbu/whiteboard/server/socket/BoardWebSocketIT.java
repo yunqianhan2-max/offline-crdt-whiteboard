@@ -6,6 +6,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
 import java.time.Duration;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
@@ -14,6 +15,12 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 import cn.edu.btbu.whiteboard.core.BoardState;
+import cn.edu.btbu.whiteboard.core.CanonicalCodec;
+import cn.edu.btbu.whiteboard.core.InkDelta;
+import cn.edu.btbu.whiteboard.core.InkPoint;
+import cn.edu.btbu.whiteboard.core.InkStroke;
+import cn.edu.btbu.whiteboard.core.MergeEngine;
+import cn.edu.btbu.whiteboard.core.SyncMessageCodec;
 import cn.edu.btbu.whiteboard.server.room.RoomService;
 import cn.edu.btbu.whiteboard.server.store.BoardStore;
 import org.junit.jupiter.api.Test;
@@ -136,6 +143,49 @@ class BoardWebSocketIT {
         }
     }
 
+    @Test
+    void sharedCodecPeersConvergeAfterOfflineInkAndAnOnlineErase() throws Exception {
+        long id = rooms.createRoom().roomId();
+        String room = Long.toString(id);
+        InkDelta first = dot(room, PEN, 1, STROKE);
+        InkDelta offline = dot(room, PEN, 2, UNSEEN);
+        InkDelta online = dot(room, ERASER, 2, UUID.randomUUID().toString());
+        InkDelta erase = InkDelta.erase(room, ERASER, 3, List.of(STROKE));
+
+        try (Client b = connect()) {
+            BoardState boardB = b.joinWithSharedCodec(room, ERASER);
+            BoardState boardA;
+            try (Client a = connect()) {
+                boardA = a.joinWithSharedCodec(room, PEN);
+                a.sendUpdateAndExpectAck(first);
+                boardA = MergeEngine.apply(boardA, first);
+                boardB = MergeEngine.apply(boardB, b.receiveUpdate());
+            }
+
+            boardA = MergeEngine.apply(boardA, offline);
+            b.sendUpdateAndExpectAck(online);
+            b.sendUpdateAndExpectAck(erase);
+            boardB = MergeEngine.apply(MergeEngine.apply(boardB, online), erase);
+            try (Client rejoined = connect()) {
+                boardA = MergeEngine.merge(boardA, rejoined.joinWithSharedCodec(room, PEN));
+                rejoined.sendUpdateAndExpectAck(offline);
+                boardB = MergeEngine.apply(boardB, b.receiveUpdate());
+                rejoined.sendUpdateAndExpectAck(first);
+            }
+            assertThat(boardA.getVisibleStrokes()).containsExactly(offline.getStroke(), online.getStroke());
+            assertThat(boardA.getTombstones()).containsExactly(STROKE);
+            String digest = CanonicalCodec.sha256(boardA);
+            assertThat(CanonicalCodec.sha256(boardB)).isEqualTo(digest);
+            assertThat(CanonicalCodec.sha256(boards.loadSnapshot(id).orElseThrow())).isEqualTo(digest);
+            assertThat(savedCount(id)).isEqualTo(4);
+        }
+    }
+
+    private static InkDelta dot(String room, String device, long counter, String strokeId) {
+        return InkDelta.add(room, new InkStroke(strokeId, device, counter, -1, 2.5f,
+                List.of(new InkPoint(500, 500))));
+    }
+
     private Client connect() throws Exception {
         return new Client(http, URI.create("ws://127.0.0.1:" + port + "/ws/board"));
     }
@@ -190,10 +240,36 @@ class BoardWebSocketIT {
             socket.sendText(message, true).get(5, TimeUnit.SECONDS);
         }
 
-        JsonNode receive() throws InterruptedException {
+        private String receiveText() throws InterruptedException {
             String message = messages.poll(5, TimeUnit.SECONDS);
             assertThat(message).as("WebSocket response").isNotNull();
-            return json.readTree(message);
+            return message;
+        }
+
+        JsonNode receive() throws InterruptedException {
+            return json.readTree(receiveText());
+        }
+
+        BoardState joinWithSharedCodec(String room, String device) throws Exception {
+            send(SyncMessageCodec.encodeJoin(room, device));
+            SyncMessageCodec.Message response = SyncMessageCodec.decode(receiveText());
+            assertThat(response.type).isEqualTo(SyncMessageCodec.Type.SNAPSHOT);
+            assertThat(response.roomId).isEqualTo(room);
+            return response.snapshot;
+        }
+
+        InkDelta receiveUpdate() throws Exception {
+            SyncMessageCodec.Message message = SyncMessageCodec.decode(receiveText());
+            assertThat(message.type).isEqualTo(SyncMessageCodec.Type.UPDATE);
+            return message.update;
+        }
+
+        void sendUpdateAndExpectAck(InkDelta update) throws Exception {
+            send(SyncMessageCodec.encodeUpdate(update));
+            SyncMessageCodec.Message ack = SyncMessageCodec.decode(receiveText());
+            assertThat(ack.type).isEqualTo(SyncMessageCodec.Type.ACK);
+            assertThat(ack.roomId).isEqualTo(update.getRoomId());
+            assertThat(ack.opId).isEqualTo(update.getOpId());
         }
 
         @Override
