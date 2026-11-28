@@ -92,6 +92,16 @@
     </LinearLayout>
 
     <TextView
+        android:id="@+id/connection_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:accessibilityLiveRegion="polite"
+        android:paddingStart="20dp"
+        android:paddingEnd="20dp"
+        android:textColor="@color/secondary_text"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/submit_status"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

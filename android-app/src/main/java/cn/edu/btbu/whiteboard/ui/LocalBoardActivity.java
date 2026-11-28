@@ -17,7 +17,11 @@ import androidx.lifecycle.ViewModelProvider;
 
 import cn.edu.btbu.whiteboard.R;
 import cn.edu.btbu.whiteboard.WhiteboardApp;
+import cn.edu.btbu.whiteboard.data.model.RoomUiState;
 import cn.edu.btbu.whiteboard.databinding.ActivityLocalBoardBinding;
+import cn.edu.btbu.whiteboard.sync.OkHttpSyncTransport;
+import cn.edu.btbu.whiteboard.sync.SyncClient;
+import okhttp3.HttpUrl;
 
 public final class LocalBoardActivity extends ComponentActivity {
     private static final int[] PEN_COLORS = {R.color.ink, R.color.pen_blue, R.color.pen_red};
@@ -29,7 +33,8 @@ public final class LocalBoardActivity extends ComponentActivity {
         super.onCreate(savedInstanceState);
         String roomCode = getIntent().getStringExtra(RoomActivity.EXTRA_ROOM_CODE);
         String roomId = getIntent().getStringExtra(RoomActivity.EXTRA_ROOM_ID);
-        PreviewRooms rooms = WhiteboardApp.from(this).previewRooms();
+        boolean online = getIntent().getBooleanExtra(RoomActivity.EXTRA_ONLINE_ROOM, false);
+        WhiteboardApp app = WhiteboardApp.from(this);
         if (roomCode == null || roomId == null) {
             finish();
             return;
@@ -54,7 +59,13 @@ public final class LocalBoardActivity extends ComponentActivity {
         configurePenStyle();
 
         LocalBoardModel board = new ViewModelProvider(this).get(LocalBoardModel.class);
-        board.bind(rooms.repository(), roomId);
+        if (online) {
+            board.bind(app.boardRepository(), roomId, () -> createSyncClient(app));
+            binding.connectionStatus.setVisibility(View.VISIBLE);
+            board.observeRoomState().observe(this, this::renderConnection);
+        } else {
+            board.bind(app.previewRooms().repository(), roomId, null);
+        }
         OnBackPressedCallback saveInProgress = new OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
@@ -77,9 +88,12 @@ public final class LocalBoardActivity extends ComponentActivity {
         binding.undoStroke.setOnClickListener(view -> board.undoLastStroke());
         board.observeBoard().observe(this, snapshot -> {
             binding.inkView.setStrokes(snapshot.visibleStrokes());
-            binding.strokeCount.setText(snapshot.initialized()
-                    ? getString(R.string.session_strokes, snapshot.strokeCount())
-                    : getString(R.string.local_board_loading));
+            if (snapshot.initialized()) {
+                binding.strokeCount.setText(getString(
+                        online ? R.string.online_strokes : R.string.session_strokes, snapshot.strokeCount()));
+            } else {
+                binding.strokeCount.setText(online ? R.string.waiting_snapshot : R.string.local_board_loading);
+            }
             updateBoardControls(board);
         });
         board.observeSubmission().observe(this, result -> {
@@ -88,6 +102,24 @@ public final class LocalBoardActivity extends ComponentActivity {
             binding.submitStatus.setText(saved ? getString(R.string.saved_locally) : result.message());
             binding.submitStatus.setVisibility(View.VISIBLE);
         });
+    }
+
+    private static SyncClient createSyncClient(WhiteboardApp app) {
+        HttpUrl endpoint = HttpUrl.get(app.serverBaseUrl()).newBuilder()
+                .addPathSegments("ws/board").build();
+        return new SyncClient(app.boardRepository(), new OkHttpSyncTransport(), endpoint.toString());
+    }
+
+    private void renderConnection(RoomUiState state) {
+        int label = switch (state.connectionState()) {
+            case OFFLINE -> R.string.room_offline;
+            case CONNECTING -> R.string.room_connecting;
+            case SYNCING -> R.string.waiting_snapshot;
+            case READY -> R.string.room_connected;
+            case ERROR -> R.string.room_connection_failed;
+        };
+        binding.connectionStatus.setText(getString(
+                R.string.room_connection_with_pending, getString(label), state.pendingCount()));
     }
 
     private void updateBoardControls(LocalBoardModel board) {
