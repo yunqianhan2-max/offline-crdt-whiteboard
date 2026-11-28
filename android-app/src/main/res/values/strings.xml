@@ -2,6 +2,10 @@
 <resources>
     <string name="app_name">协作白板</string>
     <string name="room_page_title">白板房间</string>
+    <string name="create_online_room">创建联网房间</string>
+    <string name="join_online_room">按码加入联网房间</string>
+    <string name="cached_rooms">打开已缓存的房间</string>
+    <string name="invalid_server_address">服务器地址无效，请检查调试包配置。</string>
     <string name="local_room_description">本机试写。重开应用后可按房间码恢复房间和笔迹。</string>
     <string name="create_local_room">创建本机房间</string>
     <string name="open_local_room">打开本机房间</string>
@@ -13,6 +17,13 @@
     <string name="wait_for_stroke">正在提交笔迹，请稍候。</string>
     <string name="saved_locally">已保存到本机</string>
     <string name="local_board_loading">正在读取本机笔迹…</string>
+    <string name="waiting_snapshot">等待房间快照…</string>
+    <string name="room_connecting">连接中</string>
+    <string name="room_connected">已连接</string>
+    <string name="room_offline">离线</string>
+    <string name="room_connection_failed">连接中断，可返回房间页重试</string>
+    <string name="room_connection_with_pending">%1$s · 待发 %2$d 条</string>
+    <string name="online_strokes">%1$d 笔</string>
     <string name="session_strokes">本机试写 · %1$d 笔</string>
     <string name="pen_color">笔色</string>
     <string name="pen_width">线宽</string>
