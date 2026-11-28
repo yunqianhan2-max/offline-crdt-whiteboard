@@ -11,6 +11,7 @@ import cn.edu.btbu.whiteboard.data.BoardRepository;
 import cn.edu.btbu.whiteboard.data.CanonicalUpdateHasher;
 import cn.edu.btbu.whiteboard.data.RoomBoardRepository;
 import cn.edu.btbu.whiteboard.data.db.BoardDatabase;
+import cn.edu.btbu.whiteboard.sync.NetworkMonitor;
 import cn.edu.btbu.whiteboard.sync.OkHttpSyncTransport;
 import cn.edu.btbu.whiteboard.sync.RoomApi;
 import cn.edu.btbu.whiteboard.sync.SyncClient;
@@ -48,6 +49,7 @@ public final class WhiteboardApp extends Application {
     private BoardDatabase database;
     private BoardRepository boardRepository;
     private RoomApi roomApi;
+    private NetworkMonitor networkMonitor;
     private volatile String serverBaseUrl = DEFAULT_SERVER_BASE_URL;
 
     @Override
@@ -120,6 +122,40 @@ public final class WhiteboardApp extends Application {
         return new SyncClient(boardRepository, new OkHttpSyncTransport(), syncUrl());
     }
 
+    /**
+     * 张18：进房时挂上网络监听，网络一恢复就立刻重连（跳过退避等待）。
+     *
+     * <p>返回的 Runnable 必须在离开房间时调用，撤销监听——否则网络回调会打到已关闭的会话上。</p>
+     *
+     * <pre>
+     * Runnable detach = app.attachNetworkMonitoring(syncClient);
+     * // ... 离开白板页
+     * detach.run();
+     * </pre>
+     */
+    public Runnable attachNetworkMonitoring(SyncClient client) {
+        NetworkMonitor monitor = networkMonitor();
+        monitor.start(new NetworkMonitor.Listener() {
+            @Override
+            public void onNetworkAvailable() {
+                client.reconnectNow();
+            }
+
+            @Override
+            public void onNetworkLost() {
+                // 丢网时不用主动做什么：发送失败会触发 SyncClient 的退避重连。
+            }
+        });
+        return monitor::stop;
+    }
+
+    public NetworkMonitor networkMonitor() {
+        if (networkMonitor == null) {
+            networkMonitor = new NetworkMonitor(this);
+        }
+        return networkMonitor;
+    }
+
     /** http(s)://host:port → ws(s)://host:port/ws/board */
     private String syncUrl() {
         String base = serverBaseUrl;
@@ -135,8 +171,7 @@ public final class WhiteboardApp extends Application {
     }
 
     /** 联调时切换服务地址（真机用电脑局域网 IP）。 */
-    public void setServerBaseUrl(String url) {
-        String trimmed = url == null ? "" : url.trim();
+    public void setServerBaseUrl(String url) {        String trimmed = url == null ? "" : url.trim();
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("服务地址不能为空");
         }

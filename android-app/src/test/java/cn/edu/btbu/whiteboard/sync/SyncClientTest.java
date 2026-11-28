@@ -44,6 +44,7 @@ public class SyncClientTest {
 
     private InMemoryBoardRepository repository;
     private FakeTransport transport;
+    private ManualScheduler scheduler;
     private SyncClient client;
 
     @Before
@@ -66,7 +67,10 @@ public class SyncClientTest {
         });
         repository = InMemoryBoardRepository.forPreview(DEVICE);
         transport = new FakeTransport();
-        client = new SyncClient(repository, transport, WS_URL, directExecutor());
+        scheduler = new ManualScheduler();
+        client = new SyncClient(repository, transport, WS_URL, directExecutor(), Runnable::run,
+                scheduler, new ReconnectPolicy(100L, 1_000L, 0, new java.util.Random(1)),
+                50L, 60L);
     }
 
     @After
@@ -172,16 +176,17 @@ public class SyncClientTest {
     }
 
     @Test
-    public void connectionFailure_marksErrorAndClosesSession() {
+    public void connectionFailure_entersReconnectingAndClosesTransport() {
         client.open(ROOM);
         transport.listener.onOpen();
 
         transport.listener.onFailure(new IOException("boom"), null);
 
-        assertEquals(SyncClient.State.FAILED, client.state());
-        assertEquals(ConnectionState.ERROR,
+        assertEquals("失败后应进入重连等待，而不是停在 FAILED",
+                SyncClient.State.RECONNECTING, client.state());
+        assertEquals(ConnectionState.CONNECTING,
                 repository.observeRoom(ROOM).getValue().connectionState());
-        assertTrue("失败后应主动断开通道", transport.closed);
+        assertTrue("失败后应先断开旧通道", transport.closed);
     }
 
     // ------------------------------------------------------------ 张17：待发队列补发
@@ -246,6 +251,77 @@ public class SyncClientTest {
         submitAndWait(PendingStroke.dotOf(6f, 6f));
 
         assertEquals("同一次会话里已确认的操作不应重发", sentBefore, countUpdatesFor(opId));
+    }
+
+    // ------------------------------------------------------------ 张19：缓冲 / 超时 / 重连
+
+    @Test
+    public void updatesBeforeSnapshot_areBufferedAndReplayed() {
+        client.open(ROOM);
+        transport.listener.onOpen();
+
+        transport.listener.onMessage(addStrokeJson());
+        assertEquals("快照到达前不应落库", 0,
+                repository.observeBoard(ROOM).getValue().strokeCount());
+
+        transport.listener.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
+        assertEquals("快照 APPLIED 后应按到达顺序重放缓冲", 1,
+                repository.observeBoard(ROOM).getValue().strokeCount());
+    }
+
+    @Test
+    public void bufferOverflow_stopsSessionAndSchedulesReconnect() {
+        client.open(ROOM);
+        transport.listener.onOpen();
+
+        for (int i = 0; i < 200; i++) {
+            transport.listener.onMessage(addStrokeJson());
+        }
+        assertEquals("未超上限时仍在等快照", SyncClient.State.SYNCING, client.state());
+
+        transport.listener.onMessage(addStrokeJson());   // 第 201 条触发溢出
+
+        assertEquals("缓冲溢出必须停会话而不是丢数据",
+                SyncClient.State.RECONNECTING, client.state());
+        assertTrue("溢出后应安排重连", scheduler.pending() > 0);
+    }
+
+    @Test
+    public void snapshotTimeout_triggersReconnect() {
+        client.open(ROOM);
+        transport.listener.onOpen();
+        int connectsBefore = transport.connectCount;
+
+        scheduler.runAll();   // 快照超时（50ms）触发
+
+        assertEquals(SyncClient.State.RECONNECTING, client.state());
+
+        scheduler.runAll();   // 退避任务到点，重新连接
+        assertEquals(connectsBefore + 1, transport.connectCount);
+    }
+
+    @Test
+    public void reconnectNow_reconnectsWithoutWaitingForBackoff() {
+        client.open(ROOM);
+        transport.listener.onOpen();
+        transport.listener.onFailure(new IOException("boom"), null);
+        int connectsBefore = transport.connectCount;
+
+        client.reconnectNow();
+
+        assertEquals("网络恢复应立即重连", connectsBefore + 1, transport.connectCount);
+    }
+
+    @Test
+    public void ackTimeout_reconnectsWhenPendingNotCleared() {
+        client.open(ROOM);
+        transport.listener.onOpen();
+        transport.listener.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
+        submitAndWait(PendingStroke.dotOf(7f, 8f));   // 发出待发并启动 ACK 看门狗
+
+        scheduler.runAll();   // ACK 超时（60ms）
+
+        assertEquals("ACK 超时应重连补发", SyncClient.State.RECONNECTING, client.state());
     }
 
     // ------------------------------------------------------------ helpers
@@ -339,11 +415,14 @@ public class SyncClientTest {
         Listener listener;
         final List<String> sent = new ArrayList<>();
         boolean closed;
+        int connectCount;
 
         @Override
         public void connect(String url, Listener listener) {
             this.url = url;
             this.listener = listener;
+            this.closed = false;
+            this.connectCount++;
         }
 
         @Override
@@ -354,6 +433,55 @@ public class SyncClientTest {
         @Override
         public void close() {
             closed = true;
+        }
+    }
+
+    /** 手动时钟：测试自己决定何时触发定时任务。 */
+    private static final class ManualScheduler implements Scheduler {
+
+        private final List<Task> tasks = new ArrayList<>();
+
+        @Override
+        public Scheduler.Handle schedule(Runnable task, long delayMillis) {
+            Task scheduled = new Task(task);
+            tasks.add(scheduled);
+            return scheduled;
+        }
+
+        int pending() {
+            int count = 0;
+            for (Task task : tasks) {
+                if (!task.cancelled) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        /** 触发本次调用前已排队的任务；期间新排的任务留到下一次。 */
+        void runAll() {
+            List<Task> snapshot = new ArrayList<>(tasks);
+            tasks.clear();
+            for (Task task : snapshot) {
+                if (!task.cancelled) {
+                    task.runnable.run();
+                }
+            }
+        }
+
+        private static final class Task implements Scheduler.Handle {
+
+            private final Runnable runnable;
+            private volatile boolean cancelled;
+
+            Task(Runnable runnable) {
+                this.runnable = runnable;
+            }
+
+            @Override
+            public void cancel() {
+                cancelled = true;
+            }
         }
     }
 }

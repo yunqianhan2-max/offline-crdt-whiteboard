@@ -1,5 +1,44 @@
 # 张凌昊 · 数据层与同步开发日志
 
+## 2026-11-28 · 张18 网络监听 + 张19 退避重连与快照前缓冲
+
+### 张18 `sync/NetworkMonitor.java`
+
+- `registerDefaultNetworkCallback` 监听默认网络，并要求具备 `NET_CAPABILITY_INTERNET`
+  （连了 Wi-Fi 但没网不触发重连风暴）。
+- 网络恢复 → `SyncClient.reconnectNow()`（跳过退避立即重连）；丢网不主动操作，
+  交给发送失败触发的退避。
+- `stop()` 撤销回调；`WhiteboardApp.attachNetworkMonitoring(client)` 返回 detach Runnable，
+  离房时调用。
+- Manifest 增加 `ACCESS_NETWORK_STATE`（之前只有 INTERNET）。
+
+### 张19 `SyncClient` 重连与缓冲
+
+- `ReconnectPolicy`：指数退避 1s 起、30s 封顶、±20% 抖动，随机源可注入以便复现。
+- 状态机新增 `RECONNECTING`：连接失败/超时不再停在 `FAILED`，而是按退避自动重连；
+  用户 `close()` 后才停止。
+- **快照超时**（默认 10s）：JOIN 后没等到可落库的快照 → 停会话重连。
+- **ACK 超时**（默认 15s）：已发出但待发队列未清空 → 重连补发（原 opId 不变）。
+- **快照前增量缓冲**：READY 之前的 UPDATE 进有界 FIFO（200 条 / 2 MiB），
+  快照 APPLIED 后按到达顺序重放；溢出则停会话重拉快照，不静默丢消息（T12）。
+- **旧会话隔离**：每次连接尝试都开新代次（epoch），旧回调全部丢弃。
+- `Scheduler` / `ExecutorScheduler` 抽出定时能力，测试用「手动时钟」驱动，不必真等 30 秒。
+
+### 回归
+
+```text
+:android-app:assembleDebug      BUILD SUCCESSFUL
+:android-app:testDebugUnitTest  72 项 / 0 失败
+  ReconnectPolicyTest  4   ← 新增：退避序列/抖动/可复现
+  SyncClientTest      16   ← 新增：缓冲重放、缓冲溢出、快照超时、ACK 超时、立即重连
+```
+
+### 仍缺
+
+- 张20：会话隔离与重试的完整测试（重连后旧回调不写新房间等）
+- 页面侧接入 `SyncClient` + `attachNetworkMonitoring`（李17/李18/李21）
+- 双机实测（T03/T05/T09）
+
 ## 2026-11-27 · 张17 待发队列补发 + 跟随新操作
 
 同步链路补上最后一段：快照落库后，把 Outbox 真正发出去，并持续跟随本地新操作。
