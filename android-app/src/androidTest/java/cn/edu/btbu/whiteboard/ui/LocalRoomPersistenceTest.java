@@ -1,6 +1,7 @@
 package cn.edu.btbu.whiteboard.ui;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -32,9 +33,12 @@ import cn.edu.btbu.whiteboard.data.CanonicalUpdateHasher;
 import cn.edu.btbu.whiteboard.data.RoomBoardRepository;
 import cn.edu.btbu.whiteboard.data.db.BoardDatabase;
 import cn.edu.btbu.whiteboard.data.db.RoomEntity;
+import cn.edu.btbu.whiteboard.data.model.ApplyResult;
 import cn.edu.btbu.whiteboard.data.model.BoardSnapshot;
 import cn.edu.btbu.whiteboard.data.model.PendingStroke;
+import cn.edu.btbu.whiteboard.data.model.RoomSnapshot;
 import cn.edu.btbu.whiteboard.data.model.SubmitResult;
+import cn.edu.btbu.whiteboard.sync.RoomApi;
 
 @RunWith(AndroidJUnit4.class)
 public class LocalRoomPersistenceTest {
@@ -44,6 +48,32 @@ public class LocalRoomPersistenceTest {
     private BoardDatabase database;
     private LocalRoomStore rooms;
     private RoomBoardRepository repository;
+
+    @Test
+    public void onlineRoomKeepsItsCodeAndBecomesOpenableAfterSnapshot() throws Exception {
+        openDatabase();
+        RoomApi.RoomInfo info = new RoomApi.RoomInfo("42", "abc234");
+        RoomEntity created = RoomEntryModel.rememberOnlineRoom(database, info);
+        assertEquals("ABC234", created.roomCode);
+        assertFalse(created.isOpenableOffline());
+
+        repository.openRoom(created.roomId);
+        SubmitResult premature = awaitResult(callback ->
+                repository.submitStroke(created.roomId, PendingStroke.dotOf(80, 90), callback));
+        assertEquals(SubmitResult.Status.ROOM_NOT_INITIALIZED, premature.status());
+
+        assertEquals(ApplyResult.APPLIED, repository.applySnapshot(new RoomSnapshot(
+                created.roomId, 1, Collections.emptyList(), Collections.emptySet(), 0, 0)));
+        RoomEntity remembered = RoomEntryModel.rememberOnlineRoom(database, info);
+        assertTrue(remembered.isOpenableOffline());
+        closeDatabase();
+
+        openDatabase();
+        RoomEntity restored = database.boardDao().findRoom(info.roomId());
+        assertNotNull(restored);
+        assertEquals("ABC234", restored.roomCode);
+        assertTrue(restored.isOpenableOffline());
+    }
 
     @Test
     public void roomCodeStrokesAndEraseSurviveClosingAndReopeningDatabase() throws Exception {
@@ -125,6 +155,12 @@ public class LocalRoomPersistenceTest {
     }
 
     private SubmitResult await(Submission submission) throws Exception {
+        SubmitResult result = awaitResult(submission);
+        assertTrue(result.toString(), result.isSavedLocally());
+        return result;
+    }
+
+    private SubmitResult awaitResult(Submission submission) throws Exception {
         CountDownLatch done = new CountDownLatch(1);
         AtomicReference<SubmitResult> result = new AtomicReference<>();
         submission.run(outcome -> {
@@ -132,7 +168,6 @@ public class LocalRoomPersistenceTest {
             done.countDown();
         });
         assertTrue("Room should complete the submission", done.await(5, TimeUnit.SECONDS));
-        assertTrue(result.get().toString(), result.get().isSavedLocally());
         return result.get();
     }
 

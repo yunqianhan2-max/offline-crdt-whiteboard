@@ -14,6 +14,14 @@
 .\gradlew.bat :android-app:assembleDebug
 ```
 
+正式服务启动后，可在房间页创建联网房间或按码加入。首次进入会等待白板快照写入 Room，之后可以从「打开已缓存的房间」离线重开。模拟器默认访问 `http://10.0.2.2:8080`。真机调试包使用同一团队服务地址，例如：
+
+```powershell
+.\gradlew.bat :android-app:assembleDebug -PwhiteboardServerUrl=http://192.168.1.10:8080
+```
+
+把示例 IP 换成运行服务的电脑局域网地址。
+
 ## 运行已有单元测试
 
 ```powershell
@@ -22,7 +30,7 @@
 
 `crdt-core` 使用 Java 8 API 和字节码，合并算法使用标准库，协议编解码和摘要编码使用 Gson。上面的测试运行于 JVM，Gradle 在首次构建时会下载所需依赖。
 
-工程使用 Gradle 9.5.0、Android Gradle Plugin 9.3.3 和 `compileSdk 35`，本机使用 JDK 25.0.2 构建。主线已包含 Spring Boot 4.0.10 服务、房间 REST、正式 WebSocket 和 MySQL 持久化。Android 当前启动的是本机房间页面。首次快照客户端和联网房间接口已合入，页面接入和待发操作的主动发送仍在开发。
+工程使用 Gradle 9.5.0、Android Gradle Plugin 9.3.3 和 `compileSdk 35`，本机使用 JDK 25.0.2 构建。主线已包含 Spring Boot 4.0.10 服务、房间 REST、正式 WebSocket 和 MySQL 持久化。Android 房间页已接通联网房间查询和首次快照，待发操作的主动发送仍在开发。
 
 共享算法的固定种子回归、MySQL 双会话测试和 Android 模拟器实测见[联调记录与复跑命令](docs/tests/online-integration.md)。
 

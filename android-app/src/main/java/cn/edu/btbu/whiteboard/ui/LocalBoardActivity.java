@@ -1,5 +1,6 @@
 package cn.edu.btbu.whiteboard.ui;
 
+import android.app.AlertDialog;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
@@ -17,7 +18,11 @@ import androidx.lifecycle.ViewModelProvider;
 
 import cn.edu.btbu.whiteboard.R;
 import cn.edu.btbu.whiteboard.WhiteboardApp;
+import cn.edu.btbu.whiteboard.data.model.RoomUiState;
 import cn.edu.btbu.whiteboard.databinding.ActivityLocalBoardBinding;
+import cn.edu.btbu.whiteboard.sync.OkHttpSyncTransport;
+import cn.edu.btbu.whiteboard.sync.SyncClient;
+import okhttp3.HttpUrl;
 
 public final class LocalBoardActivity extends ComponentActivity {
     private static final int[] PEN_COLORS = {R.color.ink, R.color.pen_blue, R.color.pen_red};
@@ -29,7 +34,8 @@ public final class LocalBoardActivity extends ComponentActivity {
         super.onCreate(savedInstanceState);
         String roomCode = getIntent().getStringExtra(RoomActivity.EXTRA_ROOM_CODE);
         String roomId = getIntent().getStringExtra(RoomActivity.EXTRA_ROOM_ID);
-        PreviewRooms rooms = WhiteboardApp.from(this).previewRooms();
+        boolean online = getIntent().getBooleanExtra(RoomActivity.EXTRA_ONLINE_ROOM, false);
+        WhiteboardApp app = WhiteboardApp.from(this);
         if (roomCode == null || roomId == null) {
             finish();
             return;
@@ -50,21 +56,35 @@ public final class LocalBoardActivity extends ComponentActivity {
         ViewCompat.requestApplyInsets(binding.getRoot());
 
         binding.boardTitle.setText(getString(R.string.local_board_title, roomCode));
-        binding.backToRooms.setOnClickListener(view -> finish());
+        binding.backToRooms.setOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
         configurePenStyle();
 
         LocalBoardModel board = new ViewModelProvider(this).get(LocalBoardModel.class);
-        board.bind(rooms.repository(), roomId);
-        OnBackPressedCallback saveInProgress = new OnBackPressedCallback(false) {
+        if (online) {
+            board.bind(app.boardRepository(), roomId, () -> createSyncClient(app));
+            binding.connectionStatus.setVisibility(View.VISIBLE);
+            board.observeRoomState().observe(this, this::renderConnection);
+        } else {
+            board.bind(app.previewRooms().repository(), roomId, null);
+        }
+        OnBackPressedCallback leaveGuard = new OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
-                Toast.makeText(LocalBoardActivity.this, R.string.wait_for_stroke,
-                        Toast.LENGTH_SHORT).show();
+                if (Boolean.TRUE.equals(board.observeSubmitting().getValue())) {
+                    Toast.makeText(LocalBoardActivity.this, R.string.wait_for_stroke,
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                new AlertDialog.Builder(LocalBoardActivity.this)
+                        .setMessage(R.string.leave_unsaved_strokes)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.leave_discard_strokes, (dialog, which) -> finish())
+                        .show();
             }
         };
-        getOnBackPressedDispatcher().addCallback(this, saveInProgress);
+        getOnBackPressedDispatcher().addCallback(this, leaveGuard);
         board.observeSubmitting().observe(this, busy -> {
-            saveInProgress.setEnabled(busy);
+            leaveGuard.setEnabled(busy || !board.failedStrokeDrafts().isEmpty());
             binding.backToRooms.setEnabled(!busy);
             updateBoardControls(board);
         });
@@ -77,17 +97,63 @@ public final class LocalBoardActivity extends ComponentActivity {
         binding.undoStroke.setOnClickListener(view -> board.undoLastStroke());
         board.observeBoard().observe(this, snapshot -> {
             binding.inkView.setStrokes(snapshot.visibleStrokes());
-            binding.strokeCount.setText(snapshot.initialized()
-                    ? getString(R.string.session_strokes, snapshot.strokeCount())
-                    : getString(R.string.local_board_loading));
+            if (snapshot.initialized()) {
+                binding.strokeCount.setText(getString(
+                        online ? R.string.online_strokes : R.string.session_strokes, snapshot.strokeCount()));
+            } else {
+                binding.strokeCount.setText(online ? R.string.waiting_snapshot : R.string.local_board_loading);
+            }
             updateBoardControls(board);
         });
-        board.observeSubmission().observe(this, result -> {
-            boolean saved = result.isSavedLocally();
-            binding.submitStatus.setTextColor(getColor(saved ? R.color.secondary_text : R.color.pen_red));
-            binding.submitStatus.setText(saved ? getString(R.string.saved_locally) : result.message());
-            binding.submitStatus.setVisibility(View.VISIBLE);
+        binding.retryFailedStrokes.setOnClickListener(view -> board.retryFailedStrokes());
+        binding.discardFailedStrokes.setOnClickListener(view -> board.discardFailedStrokes());
+        board.observeFailedStrokes().observe(this, drafts -> {
+            leaveGuard.setEnabled(Boolean.TRUE.equals(board.observeSubmitting().getValue()) || !drafts.isEmpty());
+            binding.inkView.setFailedStrokes(drafts);
+            binding.failedStrokeActions.setVisibility(drafts.isEmpty() ? View.GONE : View.VISIBLE);
+            renderSubmission(board);
         });
+        board.observeSubmission().observe(this, result -> renderSubmission(board));
+    }
+
+    private void renderSubmission(LocalBoardModel board) {
+        int draftCount = board.failedStrokeDrafts().size();
+        var result = board.observeSubmission().getValue();
+        if (draftCount == 0 && result == null) {
+            binding.submitStatus.setVisibility(View.GONE);
+            return;
+        }
+        boolean saved = result != null && result.isSavedLocally();
+        String status;
+        if (draftCount > 0) {
+            status = result != null && !saved && result.message() != null
+                    ? getString(R.string.failed_strokes_reason, draftCount, result.message())
+                    : getString(R.string.failed_strokes_count, draftCount);
+        } else {
+            status = saved ? getString(R.string.saved_locally) : result.message();
+        }
+        binding.submitStatus.setTextColor(getColor(
+                saved && draftCount == 0 ? R.color.secondary_text : R.color.pen_red));
+        binding.submitStatus.setText(status);
+        binding.submitStatus.setVisibility(View.VISIBLE);
+    }
+
+    private static SyncClient createSyncClient(WhiteboardApp app) {
+        HttpUrl endpoint = HttpUrl.get(app.serverBaseUrl()).newBuilder()
+                .addPathSegments("ws/board").build();
+        return new SyncClient(app.boardRepository(), new OkHttpSyncTransport(), endpoint.toString());
+    }
+
+    private void renderConnection(RoomUiState state) {
+        int label = switch (state.connectionState()) {
+            case OFFLINE -> R.string.room_offline;
+            case CONNECTING -> R.string.room_connecting;
+            case SYNCING -> R.string.waiting_snapshot;
+            case READY -> R.string.room_connected;
+            case ERROR -> R.string.room_connection_failed;
+        };
+        binding.connectionStatus.setText(getString(
+                R.string.room_connection_with_pending, getString(label), state.pendingCount()));
     }
 
     private void updateBoardControls(LocalBoardModel board) {
@@ -101,6 +167,8 @@ public final class LocalBoardActivity extends ComponentActivity {
         binding.inkView.setEnabled(initialized && !board.isEraseInProgress()
                 && (!eraserEnabled || !busy));
         binding.undoStroke.setEnabled(!busy && initialized && snapshot.strokeCount() > 0);
+        binding.retryFailedStrokes.setEnabled(!busy && initialized);
+        binding.discardFailedStrokes.setEnabled(!busy);
     }
 
     private void configurePenStyle() {

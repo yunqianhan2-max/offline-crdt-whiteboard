@@ -1,11 +1,17 @@
 package cn.edu.btbu.whiteboard.ui;
 
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.os.Bundle;
+import android.view.View;
 
 import androidx.activity.ComponentActivity;
 import androidx.lifecycle.ViewModelProvider;
 
+import java.util.ArrayList;
+import java.util.List;
+
+import cn.edu.btbu.whiteboard.R;
 import cn.edu.btbu.whiteboard.WhiteboardApp;
 import cn.edu.btbu.whiteboard.data.db.RoomEntity;
 import cn.edu.btbu.whiteboard.databinding.ActivityRoomBinding;
@@ -13,8 +19,10 @@ import cn.edu.btbu.whiteboard.databinding.ActivityRoomBinding;
 public final class RoomActivity extends ComponentActivity {
     static final String EXTRA_ROOM_CODE = "cn.edu.btbu.whiteboard.ROOM_CODE";
     static final String EXTRA_ROOM_ID = "cn.edu.btbu.whiteboard.LOCAL_ROOM_ID";
+    static final String EXTRA_ONLINE_ROOM = "cn.edu.btbu.whiteboard.ONLINE_ROOM";
     private ActivityRoomBinding binding;
     private RoomEntryModel entry;
+    private final List<RoomEntity> cachedRooms = new ArrayList<>();
     private boolean openingBoard;
 
     @Override
@@ -23,7 +31,8 @@ public final class RoomActivity extends ComponentActivity {
         binding = ActivityRoomBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
-        LocalRoomStore rooms = WhiteboardApp.from(this).previewRooms().localRooms();
+        WhiteboardApp app = WhiteboardApp.from(this);
+        LocalRoomStore rooms = app.previewRooms().localRooms();
         entry = new ViewModelProvider(this).get(RoomEntryModel.class);
         binding.createRoom.setOnClickListener(view -> {
             binding.roomCode.setError(null);
@@ -34,6 +43,26 @@ public final class RoomActivity extends ComponentActivity {
             String code = binding.roomCode.getText().toString();
             entry.open(() -> rooms.findOpenable(code));
         });
+        binding.createOnlineRoom.setOnClickListener(view -> {
+            binding.roomCode.setError(null);
+            entry.openOnline(app.database(), app.roomApi()::createRoom);
+        });
+        binding.joinOnlineRoom.setOnClickListener(view -> {
+            binding.roomCode.setError(null);
+            String code = binding.roomCode.getText().toString();
+            entry.openOnline(app.database(), callback -> app.roomApi().findByCode(code, callback));
+        });
+        binding.cachedRooms.setOnClickListener(view -> showCachedRooms());
+        entry.observeCachedRooms(app.database()).observe(this, roomsOnDevice -> {
+            cachedRooms.clear();
+            for (RoomEntity cached : roomsOnDevice) {
+                if (cached.roomCode != null) {
+                    cachedRooms.add(cached);
+                }
+            }
+            binding.cachedRooms.setVisibility(cachedRooms.isEmpty() ? View.GONE : View.VISIBLE);
+            updateControls();
+        });
         entry.loading().observe(this, busy -> updateControls());
         entry.result().observe(this, result -> {
             if (result == null) {
@@ -41,9 +70,10 @@ public final class RoomActivity extends ComponentActivity {
             }
             entry.consumeResult();
             if (result.room == null) {
-                binding.roomCode.setError(getString(result.errorMessage));
+                binding.roomCode.setError(result.apiError == null
+                        ? getString(result.errorMessage) : result.apiError);
             } else {
-                openBoard(result.room);
+                openBoard(result.room, result.online);
             }
         });
     }
@@ -60,15 +90,31 @@ public final class RoomActivity extends ComponentActivity {
         binding.createRoom.setEnabled(enabled);
         binding.openRoom.setEnabled(enabled);
         binding.roomCode.setEnabled(enabled);
+        binding.createOnlineRoom.setEnabled(enabled);
+        binding.joinOnlineRoom.setEnabled(enabled);
+        binding.cachedRooms.setEnabled(enabled);
     }
 
-    private void openBoard(RoomEntity room) {
+    private void showCachedRooms() {
+        List<RoomEntity> choices = new ArrayList<>(cachedRooms);
+        CharSequence[] codes = new CharSequence[choices.size()];
+        for (int index = 0; index < choices.size(); index++) {
+            codes[index] = choices.get(index).roomCode;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.cached_rooms)
+                .setItems(codes, (dialog, index) -> entry.openCached(choices.get(index)))
+                .show();
+    }
+
+    private void openBoard(RoomEntity room, boolean online) {
         openingBoard = true;
         binding.roomCode.setText(room.roomCode);
         updateControls();
         Intent intent = new Intent(this, LocalBoardActivity.class);
         intent.putExtra(EXTRA_ROOM_CODE, room.roomCode);
         intent.putExtra(EXTRA_ROOM_ID, room.roomId);
+        intent.putExtra(EXTRA_ONLINE_ROOM, online);
         startActivity(intent);
     }
 }

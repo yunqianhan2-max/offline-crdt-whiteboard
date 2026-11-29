@@ -21,20 +21,12 @@
             android:textSize="30sp"
             android:textStyle="bold" />
 
-        <TextView
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="@string/local_room_description"
-            android:textColor="@color/secondary_text"
-            android:textSize="15sp" />
-
         <Button
-            android:id="@+id/create_room"
+            android:id="@+id/create_online_room"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="20dp"
-            android:text="@string/create_local_room" />
+            android:text="@string/create_online_room" />
 
         <EditText
             android:id="@+id/room_code"
@@ -45,6 +37,33 @@
             android:importantForAutofill="no"
             android:inputType="textCapCharacters|textNoSuggestions"
             android:singleLine="true" />
+
+        <Button
+            android:id="@+id/join_online_room"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/join_online_room" />
+
+        <Button
+            android:id="@+id/cached_rooms"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/cached_rooms"
+            android:visibility="gone" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="@string/local_room_description"
+            android:textColor="@color/secondary_text"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/create_room"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/create_local_room" />
 
         <Button
             android:id="@+id/open_room"

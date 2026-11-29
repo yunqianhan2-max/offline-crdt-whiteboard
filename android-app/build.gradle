@@ -2,6 +2,14 @@ plugins {
     id 'com.android.application'
 }
 
+def whiteboardServerUrl = providers.gradleProperty('whiteboardServerUrl')
+        .orElse('http://10.0.2.2:8080').get().trim()
+def serverUri = URI.create(whiteboardServerUrl)
+if (!(serverUri.scheme in ['http', 'https']) || !serverUri.host
+        || serverUri.query != null || serverUri.fragment != null || serverUri.userInfo != null) {
+    throw new GradleException('whiteboardServerUrl must be an HTTP(S) base URL')
+}
+
 android {
     namespace 'cn.edu.btbu.whiteboard'
     compileSdk 35
@@ -13,6 +21,8 @@ android {
         versionCode 1
         versionName '0.1.0'
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
+        buildConfigField 'String', 'WHITEBOARD_SERVER_URL',
+                groovy.json.JsonOutput.toJson(whiteboardServerUrl)
 
         javaCompileOptions {
             annotationProcessorOptions {
@@ -23,6 +33,7 @@ android {
 
     buildFeatures {
         viewBinding true
+        buildConfig true
     }
 
     sourceSets.androidTest.assets.srcDir(rootProject.file('docs/fixtures'))

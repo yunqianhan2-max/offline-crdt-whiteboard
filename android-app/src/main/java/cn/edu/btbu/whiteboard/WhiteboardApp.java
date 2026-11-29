@@ -38,8 +38,8 @@ import okhttp3.OkHttpClient;
  */
 public final class WhiteboardApp extends Application {
 
-    /** 模拟器访问宿主机 {@code 127.0.0.1} 的别名；真机需换成局域网 IP。 */
-    public static final String DEFAULT_SERVER_BASE_URL = "http://10.0.2.2:8080";
+    /** 默认从模拟器访问宿主机。真机调试包可通过 Gradle 属性指定服务地址。 */
+    public static final String DEFAULT_SERVER_BASE_URL = BuildConfig.WHITEBOARD_SERVER_URL;
 
     private PreviewRooms previewRooms;
 
