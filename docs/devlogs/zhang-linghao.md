@@ -1,5 +1,39 @@
 # 张凌昊 · 数据层与同步开发日志
 
+## 2026-11-29 · 张20 会话隔离测试 + 张22 强停重开恢复测试
+
+先合并了 main 上的 4 个提交（李康的房间入口与画笔设置），再补两块测试。
+
+### 张20：同步层会话隔离与重试（SyncClientTest 增至 20 项）
+
+| 用例 | 断言 |
+|---|---|
+| 切房 | `open(B)` 之后旧房间的 SNAPSHOT / UPDATE 回调全部丢弃，不写进新房间 |
+| 重复网络回调 | `reconnectNow()` 在 CONNECTING / READY 阶段不重复建连 |
+| 旧代次消息 | 重连产生新代次后，旧 listener 的消息被丢弃 |
+| 缓冲顺序 | 快照前积压的两条 ADD 按到达顺序重放，绘制顺序正确 |
+
+### 张22：强停重开恢复（`androidTest/.../data/RoomRecoveryTest.java`）
+
+- 用**真实文件库**而不是内存库：写库 → `database.close()` → 重新打开同一文件。
+- 断言：已确认笔迹、待发操作、**原 opId 与计数**、`device_meta.maxSeenCounter`、
+  `room.initialized` 全部恢复（T05 的核心）。
+- 另一条用例验证擦除墓碑恢复后旧笔不复活（T04 的持久化部分）。
+- 需要真机/模拟器执行：
+
+```bash
+./gradlew :android-app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=cn.edu.btbu.whiteboard.data.RoomRecoveryTest
+```
+
+### 回归
+
+```text
+:android-app:assembleDebug                    BUILD SUCCESSFUL
+:android-app:testDebugUnitTest                78 项 / 0 失败
+:android-app:compileDebugAndroidTestJavaWithJavac  通过
+```
+
 ## 2026-11-28 · 张18 网络监听 + 张19 退避重连与快照前缓冲
 
 ### 张18 `sync/NetworkMonitor.java`

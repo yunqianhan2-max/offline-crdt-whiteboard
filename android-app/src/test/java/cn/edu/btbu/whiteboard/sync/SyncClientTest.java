@@ -38,6 +38,7 @@ import java.util.concurrent.atomic.AtomicReference;
 public class SyncClientTest {
 
     private static final String ROOM = "42";
+    private static final String ROOM_B = "43";
     /** 协议要求 deviceId 是固定小写 UUID，JOIN 编码会校验。 */
     private static final String DEVICE = "10000000-0000-4000-8000-000000000001";
     private static final String WS_URL = "ws://127.0.0.1:8080/ws/board";
@@ -324,6 +325,75 @@ public class SyncClientTest {
         assertEquals("ACK 超时应重连补发", SyncClient.State.RECONNECTING, client.state());
     }
 
+    // ------------------------------------------------------------ 张20：会话隔离与重试
+
+    @Test
+    public void roomSwitch_discardsCallbacksFromOldSession() {
+        client.open(ROOM);
+        SyncTransport.Listener oldSession = transport.listener;
+        transport.listener.onOpen();
+        transport.listener.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
+
+        client.open(ROOM_B);   // 切房：开新代次
+
+        oldSession.onMessage(addStrokeJson());
+        oldSession.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
+
+        assertEquals("旧房间的回调不得写进新房间", 0,
+                repository.observeBoard(ROOM_B).getValue().strokeCount());
+    }
+
+    @Test
+    public void reconnectNow_isNoOpWhileConnectingOrReady() {
+        client.open(ROOM);
+        assertEquals(1, transport.connectCount);
+
+        client.reconnectNow();   // CONNECTING 阶段不重复建连
+        assertEquals(1, transport.connectCount);
+
+        transport.listener.onOpen();
+        transport.listener.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
+        client.reconnectNow();   // READY 阶段不打扰现有连接
+        assertEquals(1, transport.connectCount);
+    }
+
+    @Test
+    public void lateCallbacksFromPreviousEpoch_areIgnoredAfterReconnect() {
+        client.open(ROOM);
+        SyncTransport.Listener firstSession = transport.listener;
+        firstSession.onOpen();
+        firstSession.onFailure(new IOException("boom"), null);
+
+        scheduler.runAll();   // 退避到点，建立第二次连接
+        assertEquals(2, transport.connectCount);
+
+        firstSession.onMessage(addStrokeJson());
+
+        assertEquals("旧代次的增量必须丢弃", 0,
+                repository.observeBoard(ROOM).getValue().strokeCount());
+        assertEquals(SyncClient.State.CONNECTING, client.state());
+    }
+
+    @Test
+    public void bufferedUpdates_areReplayedInCounterOrder() {
+        client.open(ROOM);
+        transport.listener.onOpen();
+
+        transport.listener.onMessage(addStrokeJson(9L, "00000000-0000-4000-8000-000000000102"));
+        transport.listener.onMessage(addStrokeJson(10L, "00000000-0000-4000-8000-000000000103"));
+        assertEquals("快照前不应落库", 0,
+                repository.observeBoard(ROOM).getValue().strokeCount());
+
+        transport.listener.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
+
+        var board = repository.observeBoard(ROOM).getValue();
+        assertEquals(2, board.strokeCount());
+        assertEquals("按到达顺序重放", "00000000-0000-4000-8000-000000000102",
+                board.visibleStrokes().get(0).strokeId());
+        assertEquals("00000000-0000-4000-8000-000000000103",
+                board.visibleStrokes().get(1).strokeId());
+    }
+
     // ------------------------------------------------------------ helpers
 
     /** 模拟“上一次会话已经落过快照”，这样离线提交才有合法房间可用。 */
@@ -348,13 +418,18 @@ public class SyncClientTest {
     }
 
     private String addStrokeJson() {
+        return addStrokeJson(9L, "00000000-0000-4000-8000-000000000102");
+    }
+
+    /** 生成一条来自 device ...0002 的 ADD 报文（counter 与 strokeId 可指定）。 */
+    private String addStrokeJson(long counter, String strokeId) {
+        String deviceId = "20000000-0000-4000-8000-000000000002";
         return "{\"version\":1,\"type\":\"UPDATE\",\"roomId\":\"" + ROOM + "\","
-                + "\"opId\":\"20000000-0000-4000-8000-000000000002:9\","
-                + "\"deviceId\":\"20000000-0000-4000-8000-000000000002\",\"counter\":9,"
+                + "\"opId\":\"" + deviceId + ":" + counter + "\","
+                + "\"deviceId\":\"" + deviceId + "\",\"counter\":" + counter + ","
                 + "\"delta\":{\"kind\":\"ADD\",\"stroke\":{"
-                + "\"strokeId\":\"00000000-0000-4000-8000-000000000102\","
-                + "\"deviceId\":\"20000000-0000-4000-8000-000000000002\",\"orderCounter\":9,"
-                + "\"colorArgb\":-15374912,\"width\":4,"
+                + "\"strokeId\":\"" + strokeId + "\",\"deviceId\":\"" + deviceId + "\","
+                + "\"orderCounter\":" + counter + ",\"colorArgb\":-15374912,\"width\":4,"
                 + "\"points\":[[120,204],[152,180]]}}}";
     }
 
