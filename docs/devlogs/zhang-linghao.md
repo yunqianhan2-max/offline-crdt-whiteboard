@@ -1,5 +1,31 @@
 # 张凌昊 · 数据层与同步开发日志
 
+## 2026-11-29 · 本机起服务端验证连通（张02 的前置）
+
+本机没有 Docker，但有 MySQL80 服务；`dev-echo` profile 排除了 DataSource 与 Flyway，
+所以不碰数据库也能起服务，用来验证手机端到服务端的连通性（张02）。
+
+```bash
+./gradlew :sync-server:bootJar
+java -jar sync-server/build/libs/sync-server-0.1.0-SNAPSHOT.jar \
+  --spring.profiles.active=dev-echo --server.address=127.0.0.1 --server.port=8080
+```
+
+实测：
+
+```text
+GET /healthz        → HTTP 200 {"status":"UP"}
+WS  /ws/board       → 发 {"version":1,"type":"JOIN",...,"note":"中文回显检查"}
+                      收到原样回显（中文正常）
+```
+
+> 注：.NET 的 `ClientWebSocket` 对 `Connection: upgrade, keep-alive` 头校验过严，
+> 用 Node 内置 WebSocket 才能连上；这是客户端怪癖，与服务端无关。
+
+**真实同步（快照/增量/ACK）需要 MySQL**：`application.yml` 默认连
+`jdbc:mysql://127.0.0.1:3306/whiteboard`，用户名 `whiteboard`，密码由
+`WHITEBOARD_DB_PASSWORD` 提供。本机 MySQL80 的 root 有密码，需要组内提供凭据后才能跑正式 profile。
+
 ## 2026-11-29 · 张20 会话隔离测试 + 张22 强停重开恢复测试
 
 先合并了 main 上的 4 个提交（李康的房间入口与画笔设置），再补两块测试。
