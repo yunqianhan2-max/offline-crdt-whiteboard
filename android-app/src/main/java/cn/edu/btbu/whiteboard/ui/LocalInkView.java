@@ -11,6 +11,7 @@ import android.view.MotionEvent;
 import android.view.View;
 
 import androidx.annotation.NonNull;
+import androidx.core.graphics.ColorUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,6 +31,7 @@ public final class LocalInkView extends View {
     private final RectF paper = new RectF();
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final List<Path> finishedPaths = new ArrayList<>();
+    private final List<Path> failedPaths = new ArrayList<>();
     private final List<StrokePoint> draft = new ArrayList<>();
     private final Path draftPath = new Path();
     private final int paperColor;
@@ -39,6 +41,7 @@ public final class LocalInkView extends View {
     private final float hintSize;
     private final String emptyHint;
     private List<Stroke> strokes = Collections.emptyList();
+    private List<PendingStroke> failedStrokes = Collections.emptyList();
     private Consumer<PendingStroke> strokeListener;
     private Consumer<List<StrokePoint>> eraseListener;
     private int pointerId = MotionEvent.INVALID_POINTER_ID;
@@ -84,15 +87,27 @@ public final class LocalInkView extends View {
         strokes = visible;
         finishedPaths.clear();
         for (Stroke stroke : strokes) {
-            Path path = new Path();
-            List<StrokePoint> points = stroke.points();
-            path.moveTo(points.get(0).x(), points.get(0).y());
-            for (int i = 1; i < points.size(); i++) {
-                path.lineTo(points.get(i).x(), points.get(i).y());
-            }
-            finishedPaths.add(path);
+            finishedPaths.add(toPath(stroke.points()));
         }
         invalidate();
+    }
+
+    void setFailedStrokes(List<PendingStroke> drafts) {
+        failedStrokes = drafts;
+        failedPaths.clear();
+        for (PendingStroke stroke : drafts) {
+            failedPaths.add(toPath(stroke.points()));
+        }
+        invalidate();
+    }
+
+    private static Path toPath(List<StrokePoint> points) {
+        Path path = new Path();
+        path.moveTo(points.get(0).x(), points.get(0).y());
+        for (int i = 1; i < points.size(); i++) {
+            path.lineTo(points.get(i).x(), points.get(i).y());
+        }
+        return path;
     }
 
     @Override
@@ -118,7 +133,7 @@ public final class LocalInkView extends View {
         paint.setStrokeWidth(getResources().getDisplayMetrics().density);
         canvas.drawRect(paper, paint);
 
-        if (strokes.isEmpty() && draft.isEmpty()) {
+        if (strokes.isEmpty() && draft.isEmpty() && failedStrokes.isEmpty()) {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(hintColor);
             paint.setTextSize(hintSize);
@@ -136,6 +151,11 @@ public final class LocalInkView extends View {
         for (int i = 0; i < strokes.size(); i++) {
             Stroke stroke = strokes.get(i);
             drawInk(canvas, stroke.points(), finishedPaths.get(i), stroke.color(), stroke.width());
+        }
+        for (int i = 0; i < failedStrokes.size(); i++) {
+            PendingStroke stroke = failedStrokes.get(i);
+            drawInk(canvas, stroke.points(), failedPaths.get(i),
+                    ColorUtils.setAlphaComponent(stroke.color(), 115), stroke.width());
         }
         if (!draft.isEmpty()) {
             drawInk(canvas, draft, draftPath,

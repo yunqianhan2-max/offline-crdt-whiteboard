@@ -16,6 +16,12 @@
     <string name="back_to_rooms">返回房间页</string>
     <string name="wait_for_stroke">正在提交笔迹，请稍候。</string>
     <string name="saved_locally">已保存到本机</string>
+    <string name="failed_strokes_count">有 %1$d 笔未保存</string>
+    <string name="failed_strokes_reason">有 %1$d 笔未保存 · %2$s</string>
+    <string name="retry_failed_strokes">重试保存</string>
+    <string name="discard_failed_strokes">丢弃未保存笔迹</string>
+    <string name="leave_unsaved_strokes">还有未保存的笔迹。离开房间会丢弃这些笔迹。</string>
+    <string name="leave_discard_strokes">丢弃并离开</string>
     <string name="local_board_loading">正在读取本机笔迹…</string>
     <string name="waiting_snapshot">等待房间快照…</string>
     <string name="room_connecting">连接中</string>

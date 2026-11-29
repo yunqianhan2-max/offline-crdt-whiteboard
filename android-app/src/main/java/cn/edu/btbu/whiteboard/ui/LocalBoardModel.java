@@ -3,13 +3,16 @@ package cn.edu.btbu.whiteboard.ui;
 import android.os.Handler;
 import android.os.Looper;
 
+import androidx.annotation.NonNull;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.function.Supplier;
@@ -33,9 +36,19 @@ public final class LocalBoardModel extends ViewModel {
     private boolean eraseInProgress;
     private boolean cleared;
     private final ExecutorService eraseWorker = Executors.newSingleThreadExecutor();
-    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final Executor mainExecutor;
     private final MutableLiveData<Boolean> submitting = new MutableLiveData<>(false);
     private final MutableLiveData<SubmitResult> submission = new MutableLiveData<>();
+    private final MutableLiveData<List<PendingStroke>> failedStrokes =
+            new MutableLiveData<>(Collections.emptyList());
+
+    public LocalBoardModel() {
+        this(new Handler(Looper.getMainLooper())::post);
+    }
+
+    LocalBoardModel(Executor mainExecutor) {
+        this.mainExecutor = mainExecutor;
+    }
 
     void bind(BoardRepository repository, String roomId, Supplier<SyncClient> syncClientFactory) {
         if (this.repository == null) {
@@ -64,6 +77,16 @@ public final class LocalBoardModel extends ViewModel {
         return submission;
     }
 
+    LiveData<List<PendingStroke>> observeFailedStrokes() {
+        return failedStrokes;
+    }
+
+    @NonNull
+    List<PendingStroke> failedStrokeDrafts() {
+        List<PendingStroke> drafts = failedStrokes.getValue();
+        return drafts == null ? Collections.emptyList() : drafts;
+    }
+
     LiveData<Boolean> observeSubmitting() {
         return submitting;
     }
@@ -74,7 +97,40 @@ public final class LocalBoardModel extends ViewModel {
 
     void addStroke(PendingStroke stroke) {
         beginSubmission();
-        repository.submitStroke(roomId, stroke, this::finishSubmission);
+        saveStroke(stroke);
+    }
+
+    void retryFailedStrokes() {
+        List<PendingStroke> drafts = failedStrokeDrafts();
+        if (pendingSubmissions != 0 || drafts.isEmpty()) {
+            return;
+        }
+        for (PendingStroke stroke : drafts) {
+            beginSubmission();
+            saveStroke(stroke);
+        }
+    }
+
+    void discardFailedStrokes() {
+        if (pendingSubmissions == 0) {
+            failedStrokes.setValue(Collections.emptyList());
+            submission.setValue(null);
+        }
+    }
+
+    private void saveStroke(PendingStroke stroke) {
+        repository.submitStroke(roomId, stroke, result -> {
+            List<PendingStroke> drafts = new ArrayList<>(failedStrokeDrafts());
+            if (result.isSavedLocally()) {
+                if (drafts.remove(stroke)) {
+                    failedStrokes.setValue(Collections.unmodifiableList(drafts));
+                }
+            } else if (!drafts.contains(stroke)) {
+                drafts.add(stroke);
+                failedStrokes.setValue(Collections.unmodifiableList(drafts));
+            }
+            finishSubmission(result);
+        });
     }
 
     void undoLastStroke() {
@@ -98,7 +154,7 @@ public final class LocalBoardModel extends ViewModel {
         eraseWorker.execute(() -> {
             Set<String> hits = StrokeHitTest.hitIds(
                     snapshot.visibleStrokes(), trail, LocalInkView.ERASER_RADIUS);
-            mainHandler.post(() -> submitEraseHits(hits));
+            mainExecutor.execute(() -> submitEraseHits(hits));
         });
     }
 
