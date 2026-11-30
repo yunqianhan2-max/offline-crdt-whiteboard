@@ -91,3 +91,5 @@ BoardStore 在同一读取事务内取出房间计数、全部笔迹和擦除标
 ## 2026-11-30 · 孙06、孙07 实体手机接入检查
 
 北京时间 14:28:58 核对。连续两次执行 `adb devices -l`，仅列出 `emulator-5560` 和 `emulator-5562`。Windows 设备管理接口显示，一台 USB 设备最后到达时间为 14:28:16，状态为“未知 USB 设备（设备描述符请求失败）”，问题代码 43，硬件标识 `USB\DEVICE_DESCRIPTOR_FAILURE`。系统尚未提供品牌和型号，无法断定该设备就是手机。此时没有可用于实体机探活或白板收发验收的 ADB 连接。孙06、孙07仍待验证。
+
+14:30:18，ADB 经授权读到第一台实体机，Windows 显示 HUAWEI Mate 60 Pro+，设备型号为 ALN-AL10、Android API 为 31。用安卓分支 `235f56c` 构建使用部署机局域网地址的调试 APK。安装命令返回 `Success`，手机上的包管理器确认 `cn.edu.btbu.whiteboard` 已安装。APK 的 SHA-256 为 `45a3f2ab733bfcbf6ae608322e35f451a3aeaa6161daeed78d688350adf7125e`。14:32:29 再查，只连着这台已安装的华为，手机 Wi-Fi 仍关闭。部署机访问自己的 `/healthz` 返回 `{"status":"UP"}`。两台实体机的局域网访问和白板互见尚待验证。
