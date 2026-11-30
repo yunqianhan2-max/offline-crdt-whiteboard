@@ -1,5 +1,29 @@
 # 张凌昊 · 数据层与同步开发日志
 
+## 2026-11-30 · 张21/23/24/25 取证文档
+
+先合并了 main 的 8 个提交（含孙华为两台模拟器的联调记录与 T06/T07/T10 服务端证据）。
+
+| 步骤 | 文档 | 内容 |
+|---|---|---|
+| 张21 | `docs/tests/touch-network.md` | T09 书写中断网：步骤、记录表、通过标准、证据位置 |
+| 张23 | `docs/tests/force-stop.md` | T05 离线强停重开：adb 命令、重开核对项、自动化先验 |
+| 张24 | `docs/tests/network-performance.md` | N01 在线 20 笔延迟、N03 重连耗时，统一时基口径与空表 |
+| 张25 | `docs/tests/device-evidence.md` | 最终证据索引：版本基线、设备清单、T01–T10 证据位置 |
+
+四份文档都写清了「怎么测、记什么、什么算过」，**实测数值一律标「待实测」，没有用估算值占位**——
+双机复跑后按表填写即可，避免答辩时被追问数据来源。
+
+已引用的自动化证据：78 项 JVM 单测、4 项 `RoomTransactionTest`、2 项 `RoomRecoveryTest`。
+
+### 回归
+
+```text
+:android-app:assembleDebug                    BUILD SUCCESSFUL
+:android-app:testDebugUnitTest                78 项 / 0 失败
+:android-app:compileDebugAndroidTestJavaWithJavac  通过
+```
+
 ## 2026-11-29 · 本机起服务端验证连通（张02 的前置）
 
 本机没有 Docker，但有 MySQL80 服务；`dev-echo` profile 排除了 DataSource 与 Flyway，
