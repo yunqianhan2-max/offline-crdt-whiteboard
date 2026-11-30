@@ -83,3 +83,7 @@ BoardStore 在同一读取事务内取出房间计数、全部笔迹和擦除标
 服务端使用主线 `21c299d` 的 `SyncMessageCodec` 收发 JOIN、SNAPSHOT、UPDATE、ACK。新增操作在持有房间锁的事务中校验合并后的快照，超过协议容量即回滚。重复操作先查询去重表，满房间仍能回复已提交的操作。
 
 真实 MySQL 8.4.9 验证了单条擦除超出 100 个目标和房间第 501 个擦除标记均被拒绝，原房间仍可加入。共享核心和服务端共 43 项回归通过。在同一隔离数据库上，旧服务 `9a2def8` 写入三种笔宽，新服务按原操作号补发全部拿到 ACK，快照仍是三笔。
+
+## 2026-11-30 · 孙04 验证 Compose 数据卷
+
+在独立的 Docker Engine 29.1.3、Compose 2.40.3 和项目 `wbtrace1130` 下运行原 `compose.yaml`。首次拉取官方 MySQL 镜像遇到网络超时，重试成功。MySQL 8.4.13 健康后，用业务账号写入测试值 1130。执行 `docker compose down` 后以相同项目名运行 `docker compose up -d --wait mysql`，容器从 `e9d90a3460d9` 变为 `54882dac2d61`，两次使用的命名卷都是 `wbtrace1130_whiteboard-mysql`，挂载位置为 `/var/lib/mysql`。新容器读回 1130，随后删除了测试表。
