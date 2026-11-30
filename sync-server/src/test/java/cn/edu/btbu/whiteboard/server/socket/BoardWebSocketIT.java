@@ -107,6 +107,31 @@ class BoardWebSocketIT {
     }
 
     @Test
+    void rejectsOversizedErasesAndKeepsAFullRoomJoinable() throws Exception {
+        long room = rooms.createRoom().roomId();
+        String[] repeated = java.util.Collections.nCopies(SyncMessageCodec.MAX_ERASE_IDS + 1, STROKE)
+                .toArray(String[]::new);
+        try (Client client = connect()) {
+            join(client, room, ERASER);
+            client.send(erase(room, repeated));
+            assertThat(client.closed.get(5, TimeUnit.SECONDS)).isEqualTo(1008);
+            assertThat(savedCount(room)).isZero();
+        }
+        jdbc.batchUpdate("INSERT INTO stroke_tombstone(room_id,stroke_id) VALUES(?,?)",
+                java.util.stream.IntStream.range(0, SyncMessageCodec.MAX_TOMBSTONES)
+                        .mapToObj(i -> new Object[]{room, new UUID(0, i).toString()}).toList());
+        try (Client client = connect()) {
+            assertThat(join(client, room, ERASER).path("tombstones").size()).isEqualTo(SyncMessageCodec.MAX_TOMBSTONES);
+            client.send(erase(room, UUID.randomUUID().toString()));
+            assertThat(client.closed.get(5, TimeUnit.SECONDS)).isEqualTo(1008);
+            assertThat(savedCount(room)).isZero();
+        }
+        try (Client client = connect()) {
+            assertThat(join(client, room, PEN).path("tombstones").size()).isEqualTo(SyncMessageCodec.MAX_TOMBSTONES);
+        }
+    }
+
+    @Test
     void rejectsAnOperationIdReusedForDifferentContent() throws Exception {
         long roomId = rooms.createRoom().roomId();
         try (Client pen = connect()) {
