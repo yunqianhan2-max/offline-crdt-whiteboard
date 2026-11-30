@@ -95,6 +95,7 @@ class RoomApiIT {
         assertThat(created.statusCode()).isEqualTo(201);
         JsonNode body = json.readTree(created.body());
         assertThat(body.path("roomId").asString()).matches("[1-9][0-9]*");
+        assertThat(Long.parseLong(body.path("roomId").asString())).isBetween(1L << 52, (1L << 53) - 1);
         assertThat(body.path("roomId").isString()).isTrue();
         String code = body.path("roomCode").asString();
         assertThat(code).matches("[2-9A-HJ-NP-Z]{6}");
