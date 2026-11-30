@@ -1,0 +1,53 @@
+{
+  "capturedAt": "2026-11-30T06:05:15.276Z",
+  "serverCommit": "1f9ea83320797ab070022bbad4e8baa576bc04c0",
+  "environment": "Spring Boot / MySQL 8.4.9，隔离测试库",
+  "http": [
+    {
+      "request": {
+        "method": "POST",
+        "path": "/api/rooms"
+      },
+      "response": {
+        "status": 201,
+        "location": "/api/rooms/by-code/56DWV5",
+        "body": {
+          "roomId": "32",
+          "roomCode": "56DWV5"
+        }
+      }
+    },
+    {
+      "request": {
+        "method": "GET",
+        "path": "/api/rooms/by-code/56DWV5"
+      },
+      "response": {
+        "status": 200,
+        "body": {
+          "roomId": "32",
+          "roomCode": "56DWV5"
+        }
+      }
+    }
+  ],
+  "websocket": {
+    "path": "/ws/board",
+    "sent": {
+      "version": 1,
+      "type": "JOIN",
+      "roomId": "32",
+      "deviceId": "10000000-0000-4000-8000-000000000001"
+    },
+    "firstReceived": {
+      "version": 1,
+      "type": "SNAPSHOT",
+      "roomId": "32",
+      "state": {
+        "strokes": [],
+        "tombstones": [],
+        "maxSeenCounter": 0
+      }
+    }
+  }
+}

@@ -77,3 +77,9 @@ BoardStore 在同一读取事务内取出房间计数、全部笔迹和擦除标
 - 本轮验证使用两路 WebSocket 测试客户端。安卓分支的 ACK 数据层已有修复，应用仍待接入正式收发和两机联调。仓库尚未发布共享消息编解码器和 REJECT 报文约定。服务目前对协议错误使用 WebSocket 1008 关闭，对写库失败使用 1011 关闭，失败操作不会收到 ACK。
 
 复跑时使用独立 MySQL 数据库，设置 `WHITEBOARD_TEST_DB_URL`、`WHITEBOARD_TEST_DB_USER`、`WHITEBOARD_TEST_DB_PASSWORD`，从仓库根目录运行 `gradle :sync-server:test :sync-server:integrationTest :crdt-core:test :sync-server:bootJar`。本次在 Windows 使用英文构建输出路径。
+
+## 2026-11-30 · 孙15、18、19 接入共享 v1 协议
+
+服务端使用主线 `21c299d` 的 `SyncMessageCodec` 收发 JOIN、SNAPSHOT、UPDATE、ACK。新增操作在持有房间锁的事务中校验合并后的快照，超过协议容量即回滚。重复操作先查询去重表，满房间仍能回复已提交的操作。
+
+真实 MySQL 8.4.9 验证了单条擦除超出 100 个目标和房间第 501 个擦除标记均被拒绝，原房间仍可加入。共享核心和服务端共 43 项回归通过。在同一隔离数据库上，旧服务 `9a2def8` 写入三种笔宽，新服务按原操作号补发全部拿到 ACK，快照仍是三笔。

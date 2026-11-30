@@ -8,6 +8,7 @@ import java.util.concurrent.ConcurrentMap;
 
 import cn.edu.btbu.whiteboard.core.BoardState;
 import cn.edu.btbu.whiteboard.core.InkDelta;
+import cn.edu.btbu.whiteboard.core.SyncMessageCodec;
 import cn.edu.btbu.whiteboard.server.store.BoardStore;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -22,23 +23,18 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 @Profile("!dev-echo")
 class BoardSocketHandler extends TextWebSocketHandler {
     private static final Logger log = LoggerFactory.getLogger(BoardSocketHandler.class);
-    // Match the current Android UPDATE allowance, which is larger than the container default.
-    private static final int TEXT_MESSAGE_BUFFER = 64 * 1024;
-
-    private final BoardProtocol protocol;
     private final RoomTaskQueue rooms;
     private final BoardStore boards;
     private final ConcurrentMap<String, Client> clients = new ConcurrentHashMap<>();
 
-    BoardSocketHandler(BoardProtocol protocol, RoomTaskQueue rooms, BoardStore boards) {
-        this.protocol = protocol;
+    BoardSocketHandler(RoomTaskQueue rooms, BoardStore boards) {
         this.rooms = rooms;
         this.boards = boards;
     }
 
     @Override
     public void afterConnectionEstablished(WebSocketSession session) {
-        session.setTextMessageSizeLimit(TEXT_MESSAGE_BUFFER);
+        session.setTextMessageSizeLimit(SyncMessageCodec.MAX_UPDATE_BYTES);
         clients.put(session.getId(), new Client(session));
     }
 
@@ -48,9 +44,20 @@ class BoardSocketHandler extends TextWebSocketHandler {
         if (client == null) {
             return;
         }
-        BoardProtocol.ClientMessage message;
+        SyncMessageCodec.Message message;
+        long roomId;
         try {
-            message = protocol.read(text.getPayload());
+            if (text.getPayloadLength() > SyncMessageCodec.MAX_UPDATE_BYTES) {
+                throw new IllegalArgumentException("Client frame exceeds the v1 limit");
+            }
+            message = SyncMessageCodec.decode(text.getPayload());
+            if (message.type != SyncMessageCodec.Type.JOIN && message.type != SyncMessageCodec.Type.UPDATE) {
+                throw new IllegalArgumentException("Expected JOIN or UPDATE from a client");
+            }
+            roomId = Long.parseLong(message.roomId);
+            if (roomId <= 0 || !Long.toString(roomId).equals(message.roomId)) {
+                throw new IllegalArgumentException("Invalid roomId");
+            }
         } catch (IllegalArgumentException invalid) {
             reject(session, invalid);
             return;
@@ -58,11 +65,11 @@ class BoardSocketHandler extends TextWebSocketHandler {
 
         try {
             // Retain the order of messages from this connection even if it joins another room.
-            rooms.submit(message.roomId(), () -> {
-                if (message instanceof BoardProtocol.Join join) {
-                    join(client, join);
-                } else if (message instanceof BoardProtocol.Update update) {
-                    update(client, update);
+            rooms.submit(roomId, () -> {
+                if (message.type == SyncMessageCodec.Type.JOIN) {
+                    join(client, roomId, message.deviceId);
+                } else {
+                    update(client, roomId, message.update);
                 }
                 return null;
             }).join();
@@ -70,33 +77,31 @@ class BoardSocketHandler extends TextWebSocketHandler {
             if (failed.getCause() instanceof IllegalArgumentException invalid) {
                 reject(session, invalid);
             } else {
-                log.warn("Board operation failed in room {}", message.roomId(), failed.getCause());
+                log.warn("Board operation failed in room {}", roomId, failed.getCause());
                 disconnect(session, CloseStatus.SERVER_ERROR);
             }
         }
     }
 
-    private void join(Client client, BoardProtocol.Join join) {
-        BoardState board = boards.loadSnapshot(join.roomId())
+    private void join(Client client, long roomId, String deviceId) {
+        BoardState board = boards.loadSnapshot(roomId)
                 .orElseThrow(() -> new IllegalArgumentException("Unknown room"));
         try {
-            client.bindAfterSnapshot(join, new TextMessage(protocol.snapshot(board)));
+            client.bindAfterSnapshot(roomId, deviceId, new TextMessage(SyncMessageCodec.encodeSnapshot(board)));
         } catch (IOException failed) {
             throw new UncheckedIOException(failed);
         }
     }
 
-    private void update(Client sender, BoardProtocol.Update message) {
-        InkDelta delta = message.delta();
-        long roomId = message.roomId();
+    private void update(Client sender, long roomId, InkDelta delta) {
         if (!sender.matches(roomId, delta.getDeviceId())) {
             throw new IllegalArgumentException("UPDATE must match the joined room and device");
         }
 
-        String normalizedUpdate = protocol.update(delta);
-        TextMessage ack = new TextMessage(protocol.ack(delta));
+        String normalizedUpdate = SyncMessageCodec.encodeUpdate(delta);
+        TextMessage ack = new TextMessage(SyncMessageCodec.encodeAck(delta.getRoomId(), delta.getOpId()));
         // The transactional store returns after commit. A failed write reaches neither send.
-        BoardStore.SaveResult result = boards.saveUpdate(delta, BoardProtocol.payloadHash(normalizedUpdate));
+        BoardStore.SaveResult result = boards.saveUpdate(delta, normalizedUpdate);
         send(sender, roomId, ack);
         if (result == BoardStore.SaveResult.SAVED) {
             TextMessage broadcast = new TextMessage(normalizedUpdate);
@@ -146,32 +151,31 @@ class BoardSocketHandler extends TextWebSocketHandler {
 
     private static final class Client {
         private final WebSocketSession session;
-        private BoardProtocol.Join membership;
+        private long joinedRoomId;
+        private String joinedDeviceId;
 
         private Client(WebSocketSession session) {
             this.session = session;
         }
 
         // A switch and all sends share this lock, so no old-room UPDATE can follow the new SNAPSHOT.
-        synchronized void bindAfterSnapshot(BoardProtocol.Join join, TextMessage snapshot) throws IOException {
+        synchronized void bindAfterSnapshot(long roomId, String deviceId, TextMessage snapshot) throws IOException {
             if (session.isOpen()) {
                 session.sendMessage(snapshot);
-                membership = join;
+                joinedRoomId = roomId;
+                joinedDeviceId = deviceId;
             }
         }
 
         synchronized boolean matches(long roomId, String deviceId) {
-            return inRoom(roomId) && membership.deviceId().equals(deviceId);
+            return joinedRoomId == roomId && deviceId.equals(joinedDeviceId);
         }
 
         synchronized void sendInRoom(long roomId, TextMessage message) throws IOException {
-            if (inRoom(roomId) && session.isOpen()) {
+            if (joinedRoomId == roomId && session.isOpen()) {
                 session.sendMessage(message);
             }
         }
 
-        private boolean inRoom(long roomId) {
-            return membership != null && membership.roomId() == roomId;
-        }
     }
 }
