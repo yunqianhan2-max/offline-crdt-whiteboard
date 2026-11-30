@@ -41,6 +41,9 @@ public final class WhiteboardApp extends Application {
     /** 默认从模拟器访问宿主机。真机调试包可通过 Gradle 属性指定服务地址。 */
     public static final String DEFAULT_SERVER_BASE_URL = BuildConfig.WHITEBOARD_SERVER_URL;
 
+    private static final String PREFS_NAME = "whiteboard";
+    private static final String KEY_SERVER_BASE_URL = "server_base_url";
+
     private PreviewRooms previewRooms;
 
     /** 回调统一回到主线程（Application 没有 Activity 的 runOnUiThread）。 */
@@ -56,6 +59,9 @@ public final class WhiteboardApp extends Application {
     public void onCreate() {
         super.onCreate();
         previewRooms = new PreviewRooms(this);
+
+        // 服务地址：优先用上次保存的值（真机/第三方模拟器都要换成局域网 IP）
+        serverBaseUrl = loadServerBaseUrl();
 
         httpClient = new OkHttpClient.Builder()
                 .connectTimeout(8, TimeUnit.SECONDS)
@@ -170,12 +176,27 @@ public final class WhiteboardApp extends Application {
         return ws + "/ws/board";
     }
 
-    /** 联调时切换服务地址（真机用电脑局域网 IP）。 */
-    public void setServerBaseUrl(String url) {        String trimmed = url == null ? "" : url.trim();
+    /** 联调时切换服务地址（真机用电脑局域网 IP）；会持久化，重启后仍生效。 */
+    public void setServerBaseUrl(String url) {
+        String trimmed = url == null ? "" : url.trim();
         if (trimmed.isEmpty()) {
             throw new IllegalArgumentException("服务地址不能为空");
         }
         this.serverBaseUrl = trimmed;
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .edit()
+                .putString(KEY_SERVER_BASE_URL, trimmed)
+                .apply();
         this.roomApi = new RoomApi(httpClient, trimmed, this::runOnMain);
+    }
+
+    /** 读取上次保存的服务地址；没有就用构建期默认值。 */
+    private String loadServerBaseUrl() {
+        String saved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+                .getString(KEY_SERVER_BASE_URL, null);
+        if (saved == null || saved.trim().isEmpty()) {
+            return DEFAULT_SERVER_BASE_URL;
+        }
+        return saved.trim();
     }
 }
