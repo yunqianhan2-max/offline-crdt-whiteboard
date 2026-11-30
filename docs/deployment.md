@@ -50,3 +50,13 @@ SELECT s.stroke_id, s.order_counter FROM stroke s JOIN room r USING (room_id) WH
 SELECT a.op_id FROM accepted_update a JOIN room r USING (room_id) WHERE r.room_code = '实际房间码';
 SELECT version, description, success FROM flyway_schema_history ORDER BY installed_rank;
 ```
+
+## 2026 年 11 月 30 日复现记录
+
+本次服务器分支为 `sun-huawei-server`。Dockerfile 的提交号为 `a68b6b2`，Compose 配置为 `e875b0c`，HTTPS 代理为 `930d97e`。服务版本为 `0.1.0-SNAPSHOT`。构建使用 Gradle 9.5.0、JDK 21，运行使用 Temurin 21.0.13.1。容器环境为 Linux amd64、Docker Engine 29.1.3、Compose 2.40.3、MySQL 8.4.13、Nginx 1.30.8。Flyway 已成功应用 `V1__create_whiteboard_tables.sql`。服务、数据库、代理的本地镜像完整编号均可在记录中核对。[镜像编号、容器编号与实际回执](tests/evidence/2026-11-30/deployment-run.json)
+
+- **重建恢复。** 在房间 `WUF5PG` 写一笔，移除并重新创建白板和数据库容器。重新进房仍看到同一笔，重发原操作后再次收到同一操作号的 ACK。查库仍只有 1 笔和 1 条已接收操作记录，重建前后的房间快照校验值相同。
+- **本机 HTTPS 与 WSS。** 用测试证书验证 `localhost`，在房间 `TZPUJF` 同时建立两条 WSS 连接。一端写入后收到 ACK，另一端收到同一笔。正式公网域名、可信证书和校外手机访问仍待实际演示环境验证。
+- **校园网双真机。** 房间 `RUFT58` 使用电脑运行的服务 JAR 和独立的 MySQL 8.4.9。红米和华为通过 Wi-Fi 共同画了 35 笔，擦掉 29 笔。两机与服务器逐笔一致，最终都可见 6 笔。[真机截图与核对记录](tests/phone-lan.md)
+
+**交接进度。** 孙28 等待另一位组员按本文从建房做到跨机同步，记录自己的房间码和结果。孙29 已记录此次实测版本。待组内确定最终 APK 后，由李康、张凌昊在同一服务完成回归，并将 APK 版本、服务版本和结果交韩云倩归档。
