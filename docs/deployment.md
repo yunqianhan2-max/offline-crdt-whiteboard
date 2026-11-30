@@ -78,3 +78,9 @@ SELECT version, description, success FROM flyway_schema_history ORDER BY install
 **证书和续期。** 本实例使用匹配公网 IPv4 的 Let’s Encrypt 证书。用 `systemctl list-timers --all whiteboard-cert-renew.timer` 查看下次检查时间。计时器每天检查两次，需要续期时在 80 端口完成验证并重载 Nginx。[证书签发说明](https://letsencrypt.org/2026/03/11/shorter-certs-certbot)
 
 **公网实测。** 北京时间 16:26，服务器外的电脑通过了证书校验，HTTPS 建房返回 201。两条独立 WSS 连接加入测试房间 `PW5744`。写入端收到四字段 ACK，另一端收到了同一笔。重发仍收到相同 ACK，重新进房只有一笔。阿里云日志确认数据库和后端均健康，Flyway 迁移第 1 版成功。此记录对应电脑公网测试。孙27 的双真机流量验收及李康负责的孙28分别登记。[证书、版本及完整收发记录](tests/evidence/2026-11-30/public-aliyun.json)
+
+### 孙27 公网双真机验收通过
+
+11 月 30 日 16:34，红米 K70 用手机流量创建 `UW7M6Q`，手绘第一笔后显示「已连接 · 待发 0 条」。16:43，华为 Mate 60 Pro+ 用流量按码进房，显示同一笔。两部手机的 Wi‑Fi 均已关闭，安装包 SHA-256 相同。比较两机本地记录和公网服务快照，首笔编号、作者、逻辑计数、颜色、线宽及全部 42 个坐标一致。[红米写入截图](tests/evidence/2026-11-30/public-phones/redmi-first.png) · [华为收到截图](tests/evidence/2026-11-30/public-phones/huawei-received.png)
+
+16:44，华为也写入了一笔。此时华为和服务器均保存 3 笔，来自红米的 2 笔、华为的 1 笔逐笔一致。红米的 HTTPS 探活返回 HTTP 200，华为浏览器也显示了 `{"status":"UP"}`。华为的单独自动探活用例未返回结果，浏览器探活和实际白板收发分开留证。李康负责的孙28仍待本人独立复现。[华为写入截图](tests/evidence/2026-11-30/public-phones/huawei-write.png) · [手机网络、逐笔核对和截图校验值](tests/evidence/2026-11-30/public-phones/verification.json)
