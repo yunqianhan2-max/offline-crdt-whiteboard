@@ -30,9 +30,9 @@
 
 `crdt-core` 使用 Java 8 API 和字节码，合并算法使用标准库，协议编解码和摘要编码使用 Gson。上面的测试运行于 JVM，Gradle 在首次构建时会下载所需依赖。
 
-工程使用 Gradle 9.5.0、Android Gradle Plugin 9.3.3 和 `compileSdk 35`，本机使用 JDK 25.0.2 构建。主线已包含 Spring Boot 4.0.10 服务、房间 REST、正式 WebSocket 和 MySQL 持久化。Android 房间页已接通联网房间查询和首次快照，待发操作的主动发送仍在开发。
+工程使用 Gradle 9.5.0、Android Gradle Plugin 9.3.3 和 `compileSdk 35`，本机使用 JDK 25.0.2 构建。主线已包含 Spring Boot 4.0.10 服务、房间 REST、正式 WebSocket 和 MySQL 持久化。进入联网房间后，Android 会先保存快照，再按操作计数发送 Room 中的待发笔迹和擦除操作。服务端提交事务后返回 ACK，手机按房间和原操作号清除待发记录。断线期间仍可编辑已缓存的房间，重连后按原操作号补发。
 
-共享算法的固定种子回归、MySQL 双会话测试和 Android 模拟器实测见[联调记录与复跑命令](docs/tests/online-integration.md)。
+11 月 30 日，两台 Android 模拟器已验证首笔从发送端落库到对端重绘、断网期间分别编辑，以及重连后的画布与完整状态摘要一致。两台实体手机的局域网验收仍待进行。[首笔同步和复跑命令](docs/tests/online-integration.md) · [并发、离线和重放记录](docs/tests/concurrent-offline.md) · [服务端故障恢复记录](docs/tests/server-recovery.md)
 
 ## 接入画布、手机同步层和服务端
 
