@@ -14,13 +14,36 @@
 .\gradlew.bat :android-app:assembleDebug
 ```
 
-正式服务启动后，可在房间页创建联网房间或按码加入。首次进入会等待白板快照写入 Room，之后可以从「打开已缓存的房间」离线重开。模拟器默认访问 `http://10.0.2.2:8080`。真机调试包使用同一团队服务地址，例如：
+## 启动联网房间
+
+Android Studio 的“协作白板”运行配置启动手机 App。联网房间还需要运行 `sync-server`。**同一台电脑上的多个模拟器共用一个后端；不同电脑或手机要进同一个房间，也要连同一台后端。** 房间码只在创建它的服务上有效。
+
+**Windows 本机模拟器。** 安装 JDK 和 MySQL Server 8 后，在仓库根目录的 PowerShell 运行：
+
+```powershell
+.\whiteboard-server.ps1
+```
+
+看到 `Whiteboard is ready` 后即可关闭终端，在 App 点“创建联网房间”或按码加入。脚本构建正式服务，在后台启动专用 MySQL（本机 `13316` 端口）和白板服务（本机 `8080` 端口）。首次运行会初始化数据库并生成仅当前 Windows 用户能解密的业务口令。数据和日志位于 `%LOCALAPPDATA%\BTBU\WhiteboardServer`。重启电脑后再运行同一条命令，原有房间仍可按码打开。MySQL 安装在自定义位置时可传 `-MySqlBin 'D:\MySQL\bin'`。
+
+可以用 `Invoke-RestMethod http://127.0.0.1:8080/healthz` 检查状态，成功时 `status` 为 `UP`。运行 `.\whiteboard-server.ps1 -Stop` 可停止这两个进程。更新服务端代码后，先停止再启动即可使用新版本。
+
+**多人共用一台电脑上的服务。** 在可信局域网中选一台主机。Windows 启动脚本默认只监听本机，主机执行以下命令切换到局域网监听：
+
+```powershell
+.\whiteboard-server.ps1 -Stop
+.\whiteboard-server.ps1 -Lan
+```
+
+所有参与者使用主机的局域网 IP 构建并安装调试包；主机防火墙需允许该局域网访问 TCP 8080。只有运行在主机上的模拟器可以直接用默认的 `http://10.0.2.2:8080`。其他电脑上的模拟器和真机均指定同一服务地址，例如：
 
 ```powershell
 .\gradlew.bat :android-app:assembleDebug -PwhiteboardServerUrl=http://192.168.1.10:8080
 ```
 
 把示例 IP 换成运行服务的电脑局域网地址。
+
+**已有团队 MySQL 的主机（含 macOS 和 Linux）。** 在启动终端设置 `WHITEBOARD_DB_URL`、`WHITEBOARD_DB_USER` 和 `WHITEBOARD_DB_PASSWORD`，指向专用业务库及有建表权限的账号，再运行 `./gradlew :sync-server:bootRun`（Windows 使用 `.\gradlew.bat`）。Flyway 在首次启动时建表。等待服务就绪后再进房，首次快照写入手机后可以离线重开缓存房间。
 
 ## 运行已有单元测试
 
