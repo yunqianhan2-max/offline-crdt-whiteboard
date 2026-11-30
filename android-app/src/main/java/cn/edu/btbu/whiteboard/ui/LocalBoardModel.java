@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import cn.edu.btbu.whiteboard.data.BoardRepository;
@@ -31,6 +32,7 @@ public final class LocalBoardModel extends ViewModel {
     private LiveData<BoardSnapshot> boardSnapshots;
     private LiveData<RoomUiState> roomState;
     private SyncClient syncClient;
+    private Runnable detachNetworkMonitoring;
     private String roomId;
     private int pendingSubmissions;
     private boolean eraseInProgress;
@@ -50,7 +52,10 @@ public final class LocalBoardModel extends ViewModel {
         this.mainExecutor = mainExecutor;
     }
 
-    void bind(BoardRepository repository, String roomId, Supplier<SyncClient> syncClientFactory) {
+    void bind(BoardRepository repository,
+              String roomId,
+              Supplier<SyncClient> syncClientFactory,
+              Function<SyncClient, Runnable> networkMonitoringFactory) {
         if (this.repository == null) {
             this.repository = repository;
             this.roomId = roomId;
@@ -59,6 +64,9 @@ public final class LocalBoardModel extends ViewModel {
             } else {
                 syncClient = syncClientFactory.get();
                 syncClient.open(roomId);
+                if (networkMonitoringFactory != null) {
+                    detachNetworkMonitoring = networkMonitoringFactory.apply(syncClient);
+                }
                 roomState = repository.observeRoom(roomId);
             }
             boardSnapshots = repository.observeBoard(roomId);
@@ -194,6 +202,10 @@ public final class LocalBoardModel extends ViewModel {
     protected void onCleared() {
         cleared = true;
         eraseWorker.shutdownNow();
+        if (detachNetworkMonitoring != null) {
+            detachNetworkMonitoring.run();
+            detachNetworkMonitoring = null;
+        }
         if (syncClient != null) {
             syncClient.close();
         }

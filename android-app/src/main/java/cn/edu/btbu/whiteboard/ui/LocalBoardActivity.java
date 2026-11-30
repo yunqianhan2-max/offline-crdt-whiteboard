@@ -63,11 +63,12 @@ public final class LocalBoardActivity extends ComponentActivity {
 
         LocalBoardModel board = new ViewModelProvider(this).get(LocalBoardModel.class);
         if (online) {
-            board.bind(app.boardRepository(), roomId, () -> createSyncClient(app));
+            board.bind(app.boardRepository(), roomId, () -> createSyncClient(app),
+                    app::attachNetworkMonitoring);
             binding.connectionStatus.setVisibility(View.VISIBLE);
             board.observeRoomState().observe(this, this::renderConnection);
         } else {
-            board.bind(app.previewRooms().repository(), roomId, null);
+            board.bind(app.previewRooms().repository(), roomId, null, null);
         }
         binding.copyRoomCode.setOnClickListener(view -> copyToClipboard(
                 "room-code", roomCode, R.string.room_code_copied));
