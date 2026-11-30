@@ -1,0 +1,566 @@
+{
+  "serverCommit": "1f9ea83320797ab070022bbad4e8baa576bc04c0",
+  "androidCommit": "235f56cb78d3e43b035e327256413bf77910be88",
+  "roomLookup": {
+    "roomId": "31",
+    "roomCode": "F9MR23"
+  },
+  "screenshotHashes": {
+    "a-online.png": "95cb02e1006f0195091d2b3f8ba557aaa49531d254016aadd4fef2d7e9eb6a50",
+    "b-online.png": "1d68d95802b7d4cab2794f7cfd6c13133a218061ac37edc96f7e42370756129e",
+    "a-offline.png": "efa8389af81bbcb94671bd239ad26133f21b7bea9cd3d89931b821ced936a223",
+    "b-before-offline-replay.png": "1988e1da2b680e06ca9a4c382cd814fa9276a4870ddc0f7fdc4acf40a707c380",
+    "a-recovered.png": "8bf9a114e7e7878ae12d04a2753cab2694d1fd81e4503ee2d51614c8bc9038f4",
+    "b-recovered.png": "7a65df99b13d3c407ee561eee0bb7e1b8b5f4f9b3c9b7a1eb4062131433278bd"
+  },
+  "canvasComparison": {
+    "coordinates": "x in [28,692), y in [325,1140), RGB bytes, 664 x 815",
+    "online": "ccc3b277fa01ee1c09977e7aed65a7d37d1a620f3ce18a0a39f70e46870281d4",
+    "afterReconnect": "07d8ee41242e4b9afa55ab673fc81918a527236c7bdca76a73af3f34d88085b7"
+  },
+  "acksReceivedOnEmulator": {
+    "A": [
+      {
+        "version": 1,
+        "type": "ACK",
+        "roomId": "31",
+        "opId": "90f56f53-d7a7-4f47-8804-ec898137135e:3"
+      }
+    ],
+    "B": [
+      {
+        "version": 1,
+        "type": "ACK",
+        "roomId": "31",
+        "opId": "70b6ff44-eb29-4feb-a501-5bf4d4303911:3"
+      },
+      {
+        "version": 1,
+        "type": "ACK",
+        "roomId": "31",
+        "opId": "70b6ff44-eb29-4feb-a501-5bf4d4303911:4"
+      }
+    ]
+  },
+  "restart": {
+    "beforeUtc": "2026-11-30T06:11:00.699Z",
+    "afterUtc": "2026-11-30T06:12:11.776Z",
+    "encoding": "UTF-8, compact JSON, original field order",
+    "beforeFrameSha256": "0fe985f9c583bf1721efa468e89efba1c5e3f09e4121e12b6b9d5ac17b067c89",
+    "afterFrameSha256": "0fe985f9c583bf1721efa468e89efba1c5e3f09e4121e12b6b9d5ac17b067c89",
+    "identicalSnapshot": {
+      "version": 1,
+      "type": "SNAPSHOT",
+      "roomId": "31",
+      "state": {
+        "strokes": [
+          {
+            "strokeId": "27eb1bbc-71ae-4119-82be-eb4a8904325f",
+            "deviceId": "90f56f53-d7a7-4f47-8804-ec898137135e",
+            "orderCounter": 3,
+            "colorArgb": -15123144,
+            "width": 6,
+            "points": [
+              [
+                199,
+                624
+              ],
+              [
+                210,
+                627
+              ],
+              [
+                216,
+                629
+              ],
+              [
+                235,
+                634
+              ],
+              [
+                243,
+                637
+              ],
+              [
+                264,
+                642
+              ],
+              [
+                284,
+                648
+              ],
+              [
+                285,
+                648
+              ],
+              [
+                292,
+                650
+              ],
+              [
+                297,
+                651
+              ],
+              [
+                340,
+                663
+              ],
+              [
+                381,
+                675
+              ],
+              [
+                422,
+                686
+              ],
+              [
+                463,
+                697
+              ],
+              [
+                501,
+                708
+              ],
+              [
+                541,
+                719
+              ],
+              [
+                583,
+                730
+              ],
+              [
+                627,
+                742
+              ],
+              [
+                636,
+                745
+              ]
+            ]
+          },
+          {
+            "strokeId": "e5100f68-6870-491c-aaaa-4310a57696c1",
+            "deviceId": "70b6ff44-eb29-4feb-a501-5bf4d4303911",
+            "orderCounter": 3,
+            "colorArgb": -15123144,
+            "width": 6,
+            "points": [
+              [
+                139,
+                135
+              ],
+              [
+                157,
+                147
+              ],
+              [
+                166,
+                154
+              ],
+              [
+                198,
+                177
+              ],
+              [
+                229,
+                198
+              ],
+              [
+                243,
+                208
+              ],
+              [
+                258,
+                219
+              ],
+              [
+                272,
+                229
+              ],
+              [
+                289,
+                240
+              ],
+              [
+                303,
+                250
+              ],
+              [
+                319,
+                262
+              ],
+              [
+                334,
+                272
+              ],
+              [
+                346,
+                281
+              ],
+              [
+                360,
+                290
+              ],
+              [
+                381,
+                305
+              ],
+              [
+                395,
+                315
+              ],
+              [
+                415,
+                329
+              ],
+              [
+                426,
+                336
+              ],
+              [
+                439,
+                346
+              ],
+              [
+                450,
+                354
+              ],
+              [
+                467,
+                366
+              ],
+              [
+                482,
+                376
+              ],
+              [
+                500,
+                389
+              ],
+              [
+                514,
+                399
+              ],
+              [
+                531,
+                410
+              ],
+              [
+                545,
+                420
+              ],
+              [
+                561,
+                432
+              ],
+              [
+                576,
+                442
+              ],
+              [
+                590,
+                452
+              ],
+              [
+                605,
+                462
+              ],
+              [
+                619,
+                472
+              ],
+              [
+                634,
+                483
+              ],
+              [
+                650,
+                494
+              ],
+              [
+                664,
+                504
+              ],
+              [
+                679,
+                514
+              ],
+              [
+                693,
+                524
+              ],
+              [
+                708,
+                535
+              ],
+              [
+                722,
+                545
+              ],
+              [
+                739,
+                556
+              ],
+              [
+                753,
+                566
+              ],
+              [
+                767,
+                577
+              ],
+              [
+                782,
+                587
+              ],
+              [
+                771,
+                579
+              ]
+            ]
+          },
+          {
+            "strokeId": "e5c321d5-d789-41b2-ada8-51ab8a13210f",
+            "deviceId": "70b6ff44-eb29-4feb-a501-5bf4d4303911",
+            "orderCounter": 2,
+            "colorArgb": -15123144,
+            "width": 6,
+            "points": [
+              [
+                169,
+                248
+              ],
+              [
+                183,
+                256
+              ],
+              [
+                190,
+                260
+              ],
+              [
+                203,
+                268
+              ],
+              [
+                214,
+                273
+              ],
+              [
+                230,
+                283
+              ],
+              [
+                243,
+                290
+              ],
+              [
+                460,
+                414
+              ],
+              [
+                493,
+                433
+              ],
+              [
+                547,
+                464
+              ],
+              [
+                599,
+                494
+              ],
+              [
+                651,
+                523
+              ],
+              [
+                703,
+                553
+              ],
+              [
+                755,
+                583
+              ],
+              [
+                801,
+                609
+              ]
+            ]
+          },
+          {
+            "strokeId": "fd7a8c7f-d1b9-44c2-ae35-58351e662d65",
+            "deviceId": "90f56f53-d7a7-4f47-8804-ec898137135e",
+            "orderCounter": 1,
+            "colorArgb": -15123144,
+            "width": 6,
+            "points": [
+              [
+                154,
+                444
+              ],
+              [
+                165,
+                437
+              ],
+              [
+                166,
+                437
+              ],
+              [
+                176,
+                431
+              ],
+              [
+                181,
+                428
+              ],
+              [
+                195,
+                420
+              ],
+              [
+                205,
+                414
+              ],
+              [
+                403,
+                303
+              ],
+              [
+                438,
+                283
+              ],
+              [
+                480,
+                259
+              ],
+              [
+                522,
+                236
+              ],
+              [
+                566,
+                211
+              ],
+              [
+                610,
+                186
+              ],
+              [
+                652,
+                162
+              ],
+              [
+                697,
+                137
+              ],
+              [
+                741,
+                112
+              ]
+            ]
+          }
+        ],
+        "tombstones": [
+          "e5100f68-6870-491c-aaaa-4310a57696c1"
+        ],
+        "maxSeenCounter": 4
+      }
+    },
+    "identicalSqlBeforeAndAfter": {
+      "room": [
+        {
+          "room_id": "31",
+          "room_code": "F9MR23",
+          "max_seen_counter": "4"
+        }
+      ],
+      "strokes": [
+        {
+          "stroke_id": "e5c321d5-d789-41b2-ada8-51ab8a13210f",
+          "device_id": "70b6ff44-eb29-4feb-a501-5bf4d4303911",
+          "order_counter": "2"
+        },
+        {
+          "stroke_id": "e5100f68-6870-491c-aaaa-4310a57696c1",
+          "device_id": "70b6ff44-eb29-4feb-a501-5bf4d4303911",
+          "order_counter": "3"
+        },
+        {
+          "stroke_id": "fd7a8c7f-d1b9-44c2-ae35-58351e662d65",
+          "device_id": "90f56f53-d7a7-4f47-8804-ec898137135e",
+          "order_counter": "1"
+        },
+        {
+          "stroke_id": "27eb1bbc-71ae-4119-82be-eb4a8904325f",
+          "device_id": "90f56f53-d7a7-4f47-8804-ec898137135e",
+          "order_counter": "3"
+        }
+      ],
+      "accepted_update": [
+        {
+          "op_id": "70b6ff44-eb29-4feb-a501-5bf4d4303911:2",
+          "payload_hash": "77A55789D30D43B794B8E44AB82314039B34CFE96D994F56D3D2EBEA7B2A3113"
+        },
+        {
+          "op_id": "70b6ff44-eb29-4feb-a501-5bf4d4303911:3",
+          "payload_hash": "A1417E6D6BC3817714097A9521D1B46F9C79AF883823794197335F53035AD271"
+        },
+        {
+          "op_id": "70b6ff44-eb29-4feb-a501-5bf4d4303911:4",
+          "payload_hash": "630A19DA414C5AD3419F99DC208806A92B73958F6AF5459D7F6584D137017AF8"
+        },
+        {
+          "op_id": "90f56f53-d7a7-4f47-8804-ec898137135e:1",
+          "payload_hash": "41A94719A3A75985088EDB07E568BD20681047CCCADE20C507A1104F5F9D3CDC"
+        },
+        {
+          "op_id": "90f56f53-d7a7-4f47-8804-ec898137135e:3",
+          "payload_hash": "836CD79B2408AE56759B8BB688BD5BF3AB433344513FFCB39CDA17C9A85B638D"
+        }
+      ],
+      "stroke_tombstone": [
+        {
+          "stroke_id": "e5100f68-6870-491c-aaaa-4310a57696c1"
+        }
+      ]
+    }
+  },
+  "gradleResults": {
+    "shared": {
+      "tests": 28,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "serverUnit": {
+      "tests": 2,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "serverIntegration": {
+      "tests": 18,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    },
+    "androidUnit": {
+      "tests": 78,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  },
+  "androidRoomTransaction": {
+    "passed": 4,
+    "tests": [
+      "tombstoneBeforeStroke_stillHidesTheLateOldStroke",
+      "replaceConfirmed_isAtomicAndLeavesOutboxAlone",
+      "committedTransaction_persistsCounterOutboxAndStrokeTogether",
+      "failedTransaction_rollsBackCounterOutboxAndStroke"
+    ]
+  }
+}
