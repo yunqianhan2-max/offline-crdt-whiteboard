@@ -118,14 +118,18 @@ public class RoomRecoveryTest {
         RoomBoardRepository repository = newRepository(dao, database);
 
         repository.openRoom(ROOM);
-        repository.applySnapshot(emptySnapshot());
+        assertEquals(ApplyResult.APPLIED, repository.applySnapshot(emptySnapshot()));
 
         SubmitResult confirmed = submit(repository, PendingStroke.dotOf(1f, 1f));
-        String strokeId = confirmed.opIds().get(0);
-        repository.handleAck(new AckMessage(ROOM, strokeId));
+        assertEquals(SubmitResult.Status.SAVED_LOCALLY, confirmed.status());
+        String addOpId = confirmed.opIds().get(0);
+        String strokeId = dao.findOutbox(ROOM, addOpId).toBoardUpdate().stroke().strokeId();
+        assertEquals(AckResult.CONFIRMED, repository.handleAck(new AckMessage(ROOM, addOpId)));
 
         SubmitResult erase = submitErase(repository, Collections.singletonList(strokeId));
-        repository.handleAck(new AckMessage(ROOM, erase.opIds().get(0)));
+        assertEquals(SubmitResult.Status.SAVED_LOCALLY, erase.status());
+        assertEquals(AckResult.CONFIRMED,
+                repository.handleAck(new AckMessage(ROOM, erase.opIds().get(0))));
         assertEquals("确认擦除后应留下墓碑", 1, dao.tombstoneCount(ROOM));
 
         repository.shutdown();

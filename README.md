@@ -14,13 +14,36 @@
 .\gradlew.bat :android-app:assembleDebug
 ```
 
-正式服务启动后，可在房间页创建联网房间或按码加入。首次进入会等待白板快照写入 Room，之后可以从「打开已缓存的房间」离线重开。模拟器默认访问 `http://10.0.2.2:8080`。真机调试包使用同一团队服务地址，例如：
+## 启动联网房间
+
+Android Studio 的“协作白板”运行配置启动手机 App。联网房间还需要运行 `sync-server`。**同一台电脑上的多个模拟器共用一个后端；不同电脑或手机要进同一个房间，也要连同一台后端。** 房间码只在创建它的服务上有效。
+
+**Windows 本机模拟器。** 安装 JDK 和 MySQL Server 8 后，在仓库根目录的 PowerShell 运行：
+
+```powershell
+.\whiteboard-server.ps1
+```
+
+看到 `Whiteboard is ready` 后即可关闭终端，在 App 点“创建联网房间”或按码加入。脚本构建正式服务，在后台启动专用 MySQL（本机 `13316` 端口）和白板服务（本机 `8080` 端口）。首次运行会初始化数据库并生成仅当前 Windows 用户能解密的业务口令。数据和日志位于 `%LOCALAPPDATA%\BTBU\WhiteboardServer`。重启电脑后再运行同一条命令，原有房间仍可按码打开。MySQL 安装在自定义位置时可传 `-MySqlBin 'D:\MySQL\bin'`。
+
+可以用 `Invoke-RestMethod http://127.0.0.1:8080/healthz` 检查状态，成功时 `status` 为 `UP`。运行 `.\whiteboard-server.ps1 -Stop` 可停止这两个进程。更新服务端代码后，先停止再启动即可使用新版本。
+
+**多人共用一台电脑上的服务。** 在可信局域网中选一台主机。Windows 启动脚本默认只监听本机，主机执行以下命令切换到局域网监听：
+
+```powershell
+.\whiteboard-server.ps1 -Stop
+.\whiteboard-server.ps1 -Lan
+```
+
+所有参与者使用主机的局域网 IP 构建并安装调试包；主机防火墙需允许该局域网访问 TCP 8080。只有运行在主机上的模拟器可以直接用默认的 `http://10.0.2.2:8080`。其他电脑上的模拟器和真机均指定同一服务地址，例如：
 
 ```powershell
 .\gradlew.bat :android-app:assembleDebug -PwhiteboardServerUrl=http://192.168.1.10:8080
 ```
 
 把示例 IP 换成运行服务的电脑局域网地址。
+
+**已有团队 MySQL 的主机（含 macOS 和 Linux）。** 在启动终端设置 `WHITEBOARD_DB_URL`、`WHITEBOARD_DB_USER` 和 `WHITEBOARD_DB_PASSWORD`，指向专用业务库及有建表权限的账号，再运行 `./gradlew :sync-server:bootRun`（Windows 使用 `.\gradlew.bat`）。Flyway 在首次启动时建表。等待服务就绪后再进房，首次快照写入手机后可以离线重开缓存房间。
 
 ## 运行已有单元测试
 
@@ -30,9 +53,9 @@
 
 `crdt-core` 使用 Java 8 API 和字节码，合并算法使用标准库，协议编解码和摘要编码使用 Gson。上面的测试运行于 JVM，Gradle 在首次构建时会下载所需依赖。
 
-工程使用 Gradle 9.5.0、Android Gradle Plugin 9.3.3 和 `compileSdk 35`，本机使用 JDK 25.0.2 构建。主线已包含 Spring Boot 4.0.10 服务、房间 REST、正式 WebSocket 和 MySQL 持久化。Android 房间页已接通联网房间查询和首次快照，待发操作的主动发送仍在开发。
+工程使用 Gradle 9.5.0、Android Gradle Plugin 9.3.3 和 `compileSdk 35`，本机使用 JDK 25.0.2 构建。主线已包含 Spring Boot 4.0.10 服务、房间 REST、正式 WebSocket 和 MySQL 持久化。进入联网房间后，Android 会先保存快照，再按操作计数发送 Room 中的待发笔迹和擦除操作。服务端提交事务后返回 ACK，手机按房间和原操作号清除待发记录。断线期间仍可编辑已缓存的房间，重连后按原操作号补发。
 
-共享算法的固定种子回归、MySQL 双会话测试和 Android 模拟器实测见[联调记录与复跑命令](docs/tests/online-integration.md)。
+11 月 30 日，两台 Android 模拟器已验证首笔从发送端落库到对端重绘、断网期间分别编辑，以及重连后的画布与完整状态摘要一致。两台实体手机的局域网验收仍待进行。[首笔同步和复跑命令](docs/tests/online-integration.md) · [并发、离线和重放记录](docs/tests/concurrent-offline.md) · [服务端故障恢复记录](docs/tests/server-recovery.md)
 
 ## 接入画布、手机同步层和服务端
 

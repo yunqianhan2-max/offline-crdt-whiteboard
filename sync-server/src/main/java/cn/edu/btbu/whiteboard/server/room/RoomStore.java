@@ -1,30 +1,27 @@
 package cn.edu.btbu.whiteboard.server.room;
 
-import java.util.Map;
+import java.security.SecureRandom;
 import java.util.Optional;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.simple.SimpleJdbcInsert;
 import org.springframework.stereotype.Repository;
 
 @Repository
 @Profile("!dev-echo")
 public class RoomStore {
+    private static final SecureRandom IDS = new SecureRandom();
     private final JdbcTemplate jdbc;
-    private final SimpleJdbcInsert insertRoom;
 
     public RoomStore(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
-        this.insertRoom = new SimpleJdbcInsert(jdbc)
-                .withTableName("room")
-                .usingColumns("room_code")
-                .usingGeneratedKeyColumns("room_id")
-                .withoutTableColumnMetaDataAccess();
     }
 
     public Room create(String roomCode) {
-        long roomId = insertRoom.executeAndReturnKey(Map.of("room_code", roomCode)).longValue();
+        // Phones keep room IDs across server rebuilds. Use a random, JSON-safe
+        // integer above the legacy sequential IDs. RoomService retries key collisions.
+        long roomId = IDS.nextLong(1L << 52, 1L << 53);
+        jdbc.update("INSERT INTO room (room_id, room_code) VALUES (?, ?)", roomId, roomCode);
         return new Room(roomId, roomCode, 0);
     }
 
