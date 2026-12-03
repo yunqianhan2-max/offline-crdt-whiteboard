@@ -11,8 +11,8 @@ public interface SyncTransport {
     /** 建立连接；回调可能来自任意线程。 */
     void connect(String url, Listener listener);
 
-    /** 发送一条文本消息。 */
-    void send(String text);
+    /** 发送一条文本消息；返回 {@code false} 表示当前发不出去（队列满、连接已断）。 */
+    boolean send(String text);
 
     /** 主动断开。 */
     void close();

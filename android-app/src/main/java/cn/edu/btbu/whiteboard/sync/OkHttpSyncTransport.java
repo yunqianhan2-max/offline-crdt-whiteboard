@@ -68,12 +68,13 @@ public final class OkHttpSyncTransport implements SyncTransport {
     }
 
     @Override
-    public void send(String text) {
+    public boolean send(String text) {
         WebSocket ws = webSocket;
         if (ws == null) {
-            throw new IllegalStateException("WebSocket 尚未建立");
+            return false;
         }
-        ws.send(text);
+        // OkHttp 的 send 在发送队列满时返回 false；必须把结果交给上层，否则会静默丢消息。
+        return ws.send(text);
     }
 
     @Override
