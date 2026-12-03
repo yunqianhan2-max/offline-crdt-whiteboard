@@ -32,13 +32,12 @@ import okhttp3.OkHttpClient;
  * 没有这一行时 {@link #from(Context)} 会抛出明确异常，而不是静默拿到空依赖。
  *
  * <h2>服务地址</h2>
- * 默认 {@link #DEFAULT_SERVER_BASE_URL}（模拟器访问宿主机回环的别名）。
- * 真机联调时用 {@link #setServerBaseUrl(String)} 注入电脑的局域网地址，
- * 李16/李26 再从设置页或构建配置传入。
+ * 默认连接团队公网服务。局域网或本机联调通过 Gradle 属性
+ * {@code whiteboardServerUrl} 指定服务地址。
  */
 public final class WhiteboardApp extends Application {
 
-    /** 默认从模拟器访问宿主机。真机调试包可通过 Gradle 属性指定服务地址。 */
+    /** 构建时选定的服务地址。 */
     public static final String DEFAULT_SERVER_BASE_URL = BuildConfig.WHITEBOARD_SERVER_URL;
 
     private static final String PREFS_NAME = "whiteboard";
