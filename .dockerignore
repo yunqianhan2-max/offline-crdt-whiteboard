@@ -1,0 +1,17 @@
+**
+!Dockerfile
+!settings.gradle
+!build.gradle
+!gradle.properties
+!android-app/
+!android-app/build.gradle
+!crdt-core/
+!crdt-core/build.gradle
+!crdt-core/src/
+!crdt-core/src/main/
+!crdt-core/src/main/**
+!sync-server/
+!sync-server/build.gradle
+!sync-server/src/
+!sync-server/src/main/
+!sync-server/src/main/**

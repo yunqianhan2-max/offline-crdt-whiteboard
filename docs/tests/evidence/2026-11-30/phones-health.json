@@ -1,0 +1,26 @@
+{
+  "serviceCommit": "1f9ea83320797ab070022bbad4e8baa576bc04c0",
+  "androidCommit": "235f56cb78d3e43b035e327256413bf77910be88",
+  "url": "http://10.101.184.60:18080/healthz",
+  "transport": "phone Wi-Fi, wlan0",
+  "devices": [
+    {
+      "model": "Redmi K70 / 23113RKC6C",
+      "capturedAt": "2026-11-30 14:33:49 +08:00",
+      "client": "curl on the phone",
+      "http": 200,
+      "body": {
+        "status": "UP"
+      }
+    },
+    {
+      "model": "HUAWEI Mate 60 Pro+ / ALN-AL10",
+      "capturedAt": "2026-11-30 14:41:12 +08:00",
+      "client": "EndpointSmokeTest.healthz_returns200AndUp (OkHttp)",
+      "http": 200,
+      "body": {
+        "status": "UP"
+      }
+    }
+  ]
+}

@@ -21,6 +21,14 @@ final class LocalRoomStore {
         this.database = database;
     }
 
+    androidx.lifecycle.LiveData<java.util.List<RoomEntity>> observeRooms() {
+        return database.boardDao().observeOfflineOpenableRooms();
+    }
+
+    BoardDatabase database() {
+        return database;
+    }
+
     @WorkerThread
     RoomEntity create() {
         return database.runInTransaction(() -> {
