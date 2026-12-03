@@ -3,7 +3,7 @@ plugins {
 }
 
 def whiteboardServerUrl = providers.gradleProperty('whiteboardServerUrl')
-        .orElse('http://10.0.2.2:8080').get().trim()
+        .orElse('https://47.76.151.230').get().trim()
 def serverUri = URI.create(whiteboardServerUrl)
 if (!(serverUri.scheme in ['http', 'https']) || !serverUri.host
         || serverUri.query != null || serverUri.fragment != null || serverUri.userInfo != null) {
