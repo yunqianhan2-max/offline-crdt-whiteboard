@@ -9,6 +9,15 @@ if (!(serverUri.scheme in ['http', 'https']) || !serverUri.host
         || serverUri.query != null || serverUri.fragment != null || serverUri.userInfo != null) {
     throw new GradleException('whiteboardServerUrl must be an HTTP(S) base URL')
 }
+def whiteboardVersionName = providers.gradleProperty('whiteboardVersionName')
+        .orElse('0.1.0').get().trim()
+def releaseStoreFile = providers.gradleProperty('releaseStoreFile')
+def releaseStorePassword = providers.gradleProperty('releaseStorePassword')
+def releaseKeyAlias = providers.gradleProperty('releaseKeyAlias')
+def releaseKeyPassword = providers.gradleProperty('releaseKeyPassword')
+def hasReleaseSigning = [
+        releaseStoreFile, releaseStorePassword, releaseKeyAlias, releaseKeyPassword
+].every { it.isPresent() }
 
 android {
     namespace 'cn.edu.btbu.whiteboard'
@@ -19,7 +28,7 @@ android {
         minSdk 24
         targetSdk 35
         versionCode 1
-        versionName '0.1.0'
+        versionName whiteboardVersionName
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
         buildConfigField 'String', 'WHITEBOARD_SERVER_URL',
                 groovy.json.JsonOutput.toJson(whiteboardServerUrl)
@@ -38,9 +47,47 @@ android {
 
     sourceSets.androidTest.assets.srcDir(rootProject.file('docs/fixtures'))
 
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseStoreFile.get())
+                storePassword releaseStorePassword.get()
+                keyAlias releaseKeyAlias.get()
+                keyPassword releaseKeyPassword.get()
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.register('packageCandidate') {
+    group = 'distribution'
+    description = 'Builds the debug candidate APK and writes its SHA-256 beside it.'
+    dependsOn 'assembleDebug'
+    doLast {
+        File outputDirectory = rootProject.file('dist')
+        outputDirectory.mkdirs()
+        File source = file('build/outputs/apk/debug/android-app-debug.apk')
+        File candidate = new File(outputDirectory, 'whiteboard-1.0.0-rc.1-debug.apk')
+        candidate.bytes = source.bytes
+        byte[] digest = java.security.MessageDigest.getInstance('SHA-256').digest(candidate.bytes)
+        String sha = digest.collect { String.format('%02x', it & 0xff) }.join()
+        new File(outputDirectory, candidate.name + '.sha256').text = sha + System.lineSeparator()
+        logger.lifecycle('Candidate APK: ' + candidate)
+        logger.lifecycle('SHA-256: ' + sha)
     }
 }
 

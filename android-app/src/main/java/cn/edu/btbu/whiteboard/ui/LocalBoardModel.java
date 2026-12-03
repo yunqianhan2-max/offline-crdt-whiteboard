@@ -16,6 +16,7 @@ import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import cn.edu.btbu.whiteboard.data.BoardRepository;
@@ -36,6 +37,8 @@ public final class LocalBoardModel extends ViewModel {
     private final Observer<RoomUiState> roomObserver = roomState::setValue;
     private SyncClient syncClient;
     private Supplier<SyncClient> syncClientFactory;
+    private Function<SyncClient, Runnable> networkMonitoringFactory;
+    private Runnable detachNetworkMonitoring;
     private String roomId;
     private int pendingSubmissions;
     private boolean eraseInProgress;
@@ -55,10 +58,12 @@ public final class LocalBoardModel extends ViewModel {
         this.mainExecutor = mainExecutor;
     }
 
-    void bind(BoardRepository repository, String roomId, Supplier<SyncClient> syncClientFactory) {
+    void bind(BoardRepository repository, String roomId, Supplier<SyncClient> syncClientFactory,
+              Function<SyncClient, Runnable> networkMonitoringFactory) {
         if (this.repository == null) {
             this.repository = repository;
             this.syncClientFactory = syncClientFactory;
+            this.networkMonitoringFactory = networkMonitoringFactory;
             selectPage(roomId);
         }
     }
@@ -75,6 +80,9 @@ public final class LocalBoardModel extends ViewModel {
             roomState.setValue(new RoomUiState(roomId, ConnectionState.CONNECTING, false, 0, 0, 0, 0, null));
             syncClient = syncClientFactory.get();
             syncClient.open(roomId);
+            if (networkMonitoringFactory != null) {
+                detachNetworkMonitoring = networkMonitoringFactory.apply(syncClient);
+            }
             repository.observeRoom(roomId).observeForever(roomObserver);
         }
         repository.observeBoard(roomId).observeForever(boardObserver);
@@ -85,6 +93,10 @@ public final class LocalBoardModel extends ViewModel {
         repository.observeBoard(roomId).removeObserver(boardObserver);
         if (syncClient != null) {
             repository.observeRoom(roomId).removeObserver(roomObserver);
+            if (detachNetworkMonitoring != null) {
+                detachNetworkMonitoring.run();
+                detachNetworkMonitoring = null;
+            }
             syncClient.close();
             syncClient = null;
         }

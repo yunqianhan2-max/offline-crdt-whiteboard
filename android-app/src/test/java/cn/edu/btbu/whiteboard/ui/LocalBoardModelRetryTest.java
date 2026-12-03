@@ -63,7 +63,7 @@ public class LocalBoardModelRetryTest {
         repository.applySnapshot(new RoomSnapshot(
                 ROOM, 1, Collections.emptyList(), Collections.emptySet(), 0, 0));
         board = new LocalBoardModel(Runnable::run);
-        board.bind(repository, ROOM, null);
+        board.bind(repository, ROOM, null, null);
     }
 
     @After

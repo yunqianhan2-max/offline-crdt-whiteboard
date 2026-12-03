@@ -1,6 +1,8 @@
 package cn.edu.btbu.whiteboard.ui;
 
 import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
@@ -161,15 +163,19 @@ public final class LocalBoardActivity extends ComponentActivity {
 
         board = new ViewModelProvider(this).get(LocalBoardModel.class);
         if (online) {
-            board.bind(app.boardRepository(), selectedPageId, () -> createSyncClient(app));
+            board.bind(app.boardRepository(), selectedPageId, () -> createSyncClient(app),
+                    app::attachNetworkMonitoring);
             binding.connectionStatus.setVisibility(View.VISIBLE);
             board.observeRoomState().observe(this, this::renderConnection);
         } else {
-            board.bind(app.previewRooms().repository(), selectedPageId, null);
+            board.bind(app.previewRooms().repository(), selectedPageId, null, null);
         }
         binding.viewport.jumpTo(indexOfPage(selectedPageId));
         binding.addBlankPage.setOnClickListener(v -> changePages(files::addBlankPage, false));
         updatePages(pages, selectedPageId);
+        binding.copyRoomCode.setOnClickListener(view -> copyToClipboard(
+                "room-code", roomCode, R.string.room_code_copied));
+        binding.copySummary.setOnClickListener(view -> copySummary(board, roomCode, roomId));
         OnBackPressedCallback leaveGuard = new OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
@@ -239,6 +245,47 @@ public final class LocalBoardActivity extends ComponentActivity {
         }
         binding.submitStatus.setText(status);
         binding.submitStatus.setVisibility(View.VISIBLE);
+    }
+
+    private void copySummary(LocalBoardModel board, String roomCode, String roomId) {
+        var snapshot = board.observeBoard().getValue();
+        RoomUiState room = board.observeRoomState() == null
+                ? null : board.observeRoomState().getValue();
+        String connection = room == null ? getString(R.string.room_offline)
+                : getString(connectionLabel(room.connectionState()));
+        int pending = room == null ? 0 : room.pendingCount();
+        int failed = room == null ? board.failedStrokeDrafts().size() : room.failedDraftCount();
+        String summary = "roomId=" + roomId
+                + "\nroomCode=" + roomCode
+                + "\nconnection=" + connection
+                + "\ninitialized=" + (snapshot != null && snapshot.initialized())
+                + "\nstrokes=" + (snapshot == null ? 0 : snapshot.strokeCount())
+                + "\npending=" + pending
+                + "\nfailedDrafts=" + failed;
+        copyToClipboard("whiteboard-summary", summary, R.string.summary_copied);
+    }
+
+    private int connectionLabel(cn.edu.btbu.whiteboard.data.model.ConnectionState state) {
+        switch (state) {
+            case OFFLINE:
+                return R.string.room_offline;
+            case CONNECTING:
+                return R.string.room_connecting;
+            case SYNCING:
+                return R.string.waiting_snapshot;
+            case READY:
+                return R.string.room_connected;
+            case ERROR:
+                return R.string.room_connection_failed;
+            default:
+                return R.string.room_offline;
+        }
+    }
+
+    private void copyToClipboard(String label, String text, int message) {
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        clipboard.setPrimaryClip(ClipData.newPlainText(label, text));
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
     }
 
     private static SyncClient createSyncClient(WhiteboardApp app) {

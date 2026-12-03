@@ -36,6 +36,10 @@
     <string name="room_offline">离线</string>
     <string name="room_connection_failed">连接中断，可返回房间页重试</string>
     <string name="room_connection_with_pending">%1$s · 待发 %2$d 条</string>
+    <string name="copy_room_code">复制房间码</string>
+    <string name="copy_summary">复制状态摘要</string>
+    <string name="room_code_copied">房间码已复制</string>
+    <string name="summary_copied">状态摘要已复制</string>
     <string name="online_strokes">%1$d 笔</string>
     <string name="session_strokes">本机试写 · %1$d 笔</string>
     <string name="pen_color">笔色</string>
