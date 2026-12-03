@@ -1,0 +1,43 @@
+{
+  "task": "孙29",
+  "date": "2026-12-03",
+  "state": "待最终 APK 和双真机回归",
+  "candidate": {
+    "filename": "whiteboard-1.0.0-rc.1-debug.apk",
+    "androidSource": "908d9b39a724d4dc61bf5ddbc1c7e3148a8378a0",
+    "version": "1.0.0-rc.1",
+    "applicationId": "cn.edu.btbu.whiteboard",
+    "signing": "Android Debug",
+    "sizeBytes": 3221208,
+    "sha256": "71d0d45328cba894b90590dbf6d320ff85ec39003b67f9a857a9e07440e85fbe",
+    "baseUrl": "https://47.76.151.230",
+    "buildTask": ":android-app:packageCandidate"
+  },
+  "priorDeploymentRecord": "../2026-11-30/public-aliyun.json",
+  "originalResult": {
+    "test": "qaPartialAckStillRetriesTheRemainingOperations",
+    "sent": 3,
+    "acknowledgements": 1,
+    "pendingAfterTimeout": 2,
+    "expected": "RECONNECTING",
+    "actual": "READY",
+    "androidUnitTests": 79,
+    "androidFailures": 1,
+    "crdtUnitTests": 28,
+    "crdtFailures": 0
+  },
+  "patchResult": {
+    "test": "partialAckStillRetriesTheRemainingOperations",
+    "file": "partial-ack-fix.patch",
+    "sha256": "074ca7cc55e99fc193895f4a99fc7b6fe3932793fd081fabce62ce7c80938592",
+    "appliedTo": "908d9b39a724d4dc61bf5ddbc1c7e3148a8378a0",
+    "firstOpResends": 0,
+    "otherTwoResendsEach": 1,
+    "pendingAfterReceipts": 0,
+    "androidUnitTests": 79,
+    "crdtUnitTests": 28,
+    "failures": 0,
+    "skipped": 0
+  },
+  "pending": "组内确认最终 APK，李康和张凌昊用同一服务回归，韩云倩归档。"
+}

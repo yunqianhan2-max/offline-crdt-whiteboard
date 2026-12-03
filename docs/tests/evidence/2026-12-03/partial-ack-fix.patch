@@ -1,0 +1,66 @@
+diff --git a/android-app/src/main/java/cn/edu/btbu/whiteboard/sync/SyncClient.java b/android-app/src/main/java/cn/edu/btbu/whiteboard/sync/SyncClient.java
+index 1f5f8f9..ffcfb24 100644
+--- a/android-app/src/main/java/cn/edu/btbu/whiteboard/sync/SyncClient.java
++++ b/android-app/src/main/java/cn/edu/btbu/whiteboard/sync/SyncClient.java
+@@ -348,9 +348,7 @@ public final class SyncClient implements AutoCloseable {
+         AckResult result = repository.handleAck(ack);
+         if (result == AckResult.STORAGE_FAILED) {
+             sessionFailed(myEpoch, "ACK 落库失败，待发保留");
+-            return;
+         }
+-        cancelAckTimeout();
+     }
+ 
+     private void handleReject(String text, int myEpoch) throws ProtocolException {
+@@ -420,6 +418,7 @@ public final class SyncClient implements AutoCloseable {
+                 for (BoardUpdate update : updates) {
+                     sendIfNeeded(update);
+                 }
++                // 一条 ACK 只确认一项，剩下的待发操作仍需超时补发。
+                 if (updates.isEmpty()) {
+                     cancelAckTimeout();
+                 }
+diff --git a/android-app/src/test/java/cn/edu/btbu/whiteboard/sync/SyncClientTest.java b/android-app/src/test/java/cn/edu/btbu/whiteboard/sync/SyncClientTest.java
+index c52cafc..338f5c5 100644
+--- a/android-app/src/test/java/cn/edu/btbu/whiteboard/sync/SyncClientTest.java
++++ b/android-app/src/test/java/cn/edu/btbu/whiteboard/sync/SyncClientTest.java
+@@ -325,6 +325,39 @@ public class SyncClientTest {
+         assertEquals("ACK 超时应重连补发", SyncClient.State.RECONNECTING, client.state());
+     }
+ 
++    @Test
++    public void partialAckStillRetriesTheRemainingOperations() {
++        client.open(ROOM);
++        transport.listener.onOpen();
++        transport.listener.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
++        SubmitResult first = submitAndWait(PendingStroke.dotOf(7f, 8f));
++        SubmitResult second = submitAndWait(PendingStroke.dotOf(9f, 10f));
++        SubmitResult third = submitAndWait(PendingStroke.dotOf(11f, 12f));
++        assertEquals(3, repository.observeRoom(ROOM).getValue().pendingCount());
++        assertEquals(1, countUpdatesFor(second.opIds().get(0)));
++        assertEquals(1, countUpdatesFor(third.opIds().get(0)));
++
++        transport.listener.onMessage(ackJson(first.opIds().get(0)));
++        assertEquals(2, repository.observeRoom(ROOM).getValue().pendingCount());
++        scheduler.runAll();
++
++        assertEquals("Two missing ACKs should keep the reconnect timer active",
++                SyncClient.State.RECONNECTING, client.state());
++
++        scheduler.runAll();
++        transport.listener.onOpen();
++        transport.listener.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
++
++        assertEquals(1, countUpdatesFor(first.opIds().get(0)));
++        assertEquals(2, countUpdatesFor(second.opIds().get(0)));
++        assertEquals(2, countUpdatesFor(third.opIds().get(0)));
++        transport.listener.onMessage(ackJson(second.opIds().get(0)));
++        transport.listener.onMessage(ackJson(third.opIds().get(0)));
++        assertEquals(0, repository.observeRoom(ROOM).getValue().pendingCount());
++        scheduler.runAll();
++        assertEquals(SyncClient.State.READY, client.state());
++    }
++
+     // ------------------------------------------------------------ 张20：会话隔离与重试
+ 
+     @Test
