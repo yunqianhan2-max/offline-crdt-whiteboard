@@ -23,7 +23,13 @@ try {
     if ($LASTEXITCODE) { throw "Gradle build failed." }
     $jar = @(Get-ChildItem sync-server/build/libs/*.jar | Where-Object Name -NotLike '*-plain.jar')
     if ($jar.Count -ne 1) { throw "Expected one Spring Boot server jar." }
-    $server = Start-Process java -ArgumentList @('-jar', ('"' + $jar[0].FullName + '"'), '--spring.profiles.active=dev-echo', '--server.address=127.0.0.1', "--server.port=$Port") -WindowStyle Hidden -PassThru -RedirectStandardOutput build/device-echo.out.log -RedirectStandardError build/device-echo.err.log
+    # Start the actual JVM. Oracle's javapath launcher can leave its child running.
+    $jdk = $env:JAVA_HOME
+    if (!$jdk) {
+        $settings = & java '-XshowSettings:properties' '-version' 2>&1
+        $jdk = ($settings | Select-String 'java\.home\s*=\s*(.+)' | Select-Object -First 1).Matches.Groups[1].Value.Trim()
+    }
+    $server = Start-Process (Join-Path $jdk 'bin/java.exe') -ArgumentList @('-jar', ('"' + $jar[0].FullName + '"'), '--spring.profiles.active=dev-echo', '--server.address=127.0.0.1', "--server.port=$Port") -WindowStyle Hidden -PassThru -RedirectStandardOutput build/device-echo.out.log -RedirectStandardError build/device-echo.err.log
     $ready = $false
     for ($i = 0; $i -lt 40; $i++) {
         if ($server.HasExited) { throw "Echo service exited. See build/device-echo.out.log." }

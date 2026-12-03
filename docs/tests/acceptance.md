@@ -1,6 +1,6 @@
 # 韩26　课程验收记录
 
-2026-12-03 核对。当前应用源码基线 `2562533`，调试 APK 的 SHA-256 为 `85eeeabfb636d1df160e1428c4aed271af07c134655351f4003f87df27ef68e9`。以下分别标记本次真机、历史联调和仍待执行的环节。
+2026-12-03 核对。首次回归应用源码基线 `2562533`，调试 APK 的 SHA-256 为 `85eeeabfb636d1df160e1428c4aed271af07c134655351f4003f87df27ef68e9`。以下分别标记本次真机、历史联调和仍待执行的环节。
 
 ## 本次真机回归
 
@@ -15,6 +15,8 @@
 | EndpointSmokeTest | 2 |
 | BoardScreenTest / LocalInkViewEraserTest | 3 / 6 |
 | LocalRoomPersistenceTest | 2 |
+
+合并张凌昊的 ACK 补发修复后，应用源码基线更新为 `bf25fc4`。在同一台荣耀手机上覆盖安装最新 APK，20 项再次全部通过，耗时 3.152 秒。课程包交付这一版，APK SHA-256 为 `15dd7d1b75339a7651ae1c34cadbcb41d104e137b154379c3350f316b290c90a`。从干净源码解压构建，三个模块的 JVM 单元测试均通过。[最新设备日志](evidence/2026-12-03/hlk-integrated.txt)
 
 ## 用例、负责人及证据
 
