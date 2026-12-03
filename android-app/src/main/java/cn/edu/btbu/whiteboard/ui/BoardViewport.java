@@ -1,0 +1,205 @@
+package cn.edu.btbu.whiteboard.ui;
+
+import android.content.Context;
+import android.util.AttributeSet;
+import android.view.MotionEvent;
+import android.view.View;
+import android.widget.FrameLayout;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+/** Positions independently stored square boards in one scrollable document. */
+public final class BoardViewport extends FrameLayout {
+    interface Listener {
+        void showPreview(BoardFiles.Page page, LocalInkView view);
+        void hidePreview(LocalInkView view);
+        void select(int index);
+    }
+
+    private final Map<BoardFiles.Page, LocalInkView> previews = new HashMap<>();
+    private List<BoardFiles.Page> pages = Collections.emptyList();
+    private LocalInkView editor;
+    private Listener listener;
+    private int active;
+    private float zoom = 1f;
+    private float offsetX, offsetY;
+    private float lastX, lastY, lastSpan;
+    private boolean browsing, navigating, moved;
+    private int pendingJump = -1;
+
+    public BoardViewport(Context context, AttributeSet attrs) {
+        super(context, attrs);
+        setMotionEventSplittingEnabled(false);
+    }
+
+    void initialize(LocalInkView editor, Listener listener) {
+        this.editor = editor;
+        this.listener = listener;
+    }
+
+    void setBrowsing(boolean value) {
+        browsing = value;
+    }
+
+    void setPages(List<BoardFiles.Page> value, int selected) {
+        pages = value;
+        active = selected;
+        positionPages();
+    }
+
+    void jumpTo(int index) {
+        pendingJump = index;
+        positionPages();
+    }
+
+    private int baseSide() {
+        if (pages.size() == 1 && pages.get(0).revision().equals("0")) {
+            return Math.max(getWidth(), getHeight());
+        }
+        return getWidth();
+    }
+
+    private float side() { return baseSide() * zoom; }
+    private float stride() { return side() + 4 * getResources().getDisplayMetrics().density; }
+
+    @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (oldw == 0) offsetX = (side() - w) / 2f;
+        positionPages();
+    }
+
+    LocalInkView previewOf(BoardFiles.Page page) {
+        return previews.get(page);
+    }
+
+    private void positionPages() {
+        if (editor == null || pages.isEmpty() || getWidth() == 0 || getHeight() == 0) return;
+        float stride = stride();
+        if (pendingJump >= 0) {
+            offsetY = pendingJump * stride;
+            pendingJump = -1;
+        }
+        offsetX = clampOffset(offsetX, side() - getWidth());
+        offsetY = clampOffset(offsetY, (pages.size() - 1) * stride + side() - getHeight());
+        int first = pageAt(offsetY);
+        int last = pageAt(offsetY + getHeight());
+        for (BoardFiles.Page page : new ArrayList<>(previews.keySet())) {
+            if (!pages.subList(first, last + 1).contains(page) || page.equals(pages.get(active))) {
+                LocalInkView view = previews.remove(page);
+                listener.hidePreview(view);
+                removeView(view);
+            }
+        }
+        place(editor, active);
+        for (int i = first; i <= last; i++) {
+            if (i == active) continue;
+            BoardFiles.Page page = pages.get(i);
+            LocalInkView view = previews.get(page);
+            if (view == null) {
+                view = new LocalInkView(getContext(), null);
+                view.setEnabled(false);
+                previews.put(page, view);
+                addView(view);
+                listener.showPreview(page, view);
+            }
+            place(view, i);
+        }
+    }
+
+    private static float clampOffset(float offset, float overflow) {
+        return overflow < 0 ? overflow / 2f : Math.max(0, Math.min(overflow, offset));
+    }
+
+    private int pageAt(float y) {
+        return pageAt(y, stride());
+    }
+
+    private void place(View view, int index) {
+        LayoutParams params = (LayoutParams) view.getLayoutParams();
+        int base = baseSide();
+        if (params.width != base || params.height != base) {
+            params.width = params.height = base;
+            view.setLayoutParams(params);
+        }
+        view.setPivotX(0);
+        view.setPivotY(0);
+        view.setScaleX(zoom);
+        view.setScaleY(zoom);
+        view.setTranslationX(-offsetX);
+        view.setTranslationY(index * stride() - offsetY);
+    }
+
+    @Override public boolean dispatchTouchEvent(MotionEvent event) {
+        if (pages.isEmpty()) return super.dispatchTouchEvent(event);
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            navigating = browsing;
+            moved = false;
+            remember(event, -1);
+            if (!navigating) {
+                int hit = pageAt(offsetY + event.getY());
+                if (hit != active) listener.select(hit);
+                if (hit == active) super.dispatchTouchEvent(event);
+            }
+            return true;
+        }
+        if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            if (!navigating) {
+                MotionEvent cancel = MotionEvent.obtain(event);
+                cancel.setAction(MotionEvent.ACTION_CANCEL);
+                super.dispatchTouchEvent(cancel);
+                cancel.recycle();
+            }
+            navigating = true;
+            remember(event, -1);
+            return true;
+        }
+        if (!navigating) {
+            super.dispatchTouchEvent(event);
+            return true;
+        }
+        if (action == MotionEvent.ACTION_MOVE) {
+            float previousX = lastX, previousY = lastY, previousSpan = lastSpan;
+            float oldSide = side(), oldStride = stride();
+            remember(event, -1);
+            if (previousSpan > 0 && lastSpan > 0) {
+                zoom = Math.max(0.5f, Math.min(4f, zoom * lastSpan / previousSpan));
+            }
+            offsetX = (offsetX + previousX) * side() / oldSide - lastX;
+            float documentY = offsetY + previousY;
+            int anchor = pageAt(documentY, oldStride);
+            offsetY = anchor * stride() + (documentY - anchor * oldStride) * side() / oldSide - lastY;
+            positionPages();
+            moved = true;
+        } else if (action == MotionEvent.ACTION_POINTER_UP) {
+            remember(event, event.getActionIndex());
+        } else if (action == MotionEvent.ACTION_UP) {
+            int index = pageAt(offsetY + (moved ? getHeight() / 2f : event.getY()));
+            if (index != active) listener.select(index);
+        }
+        return true;
+    }
+
+    private int pageAt(float y, float stride) {
+        return Math.max(0, Math.min(pages.size() - 1, (int)Math.floor(y / stride)));
+    }
+
+    private void remember(MotionEvent event, int skip) {
+        int a = skip == 0 ? 1 : 0;
+        int b = a + 1;
+        if (b == skip) b++;
+        lastX = event.getX(a);
+        lastY = event.getY(a);
+        lastSpan = 0;
+        if (b < event.getPointerCount()) {
+            float dx = event.getX(b) - lastX, dy = event.getY(b) - lastY;
+            lastX += dx / 2;
+            lastY += dy / 2;
+            lastSpan = (float)Math.hypot(dx, dy);
+        }
+    }
+}

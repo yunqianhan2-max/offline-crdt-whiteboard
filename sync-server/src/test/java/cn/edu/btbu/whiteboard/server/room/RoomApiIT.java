@@ -89,6 +89,83 @@ class RoomApiIT {
     }
 
     @Test
+    void sharesBackgroundAndNameUnderTheOriginalRoomCode() throws Exception {
+        RoomStore.Room room = rooms.createRoom();
+        String path = "/api/rooms/" + room.roomId() + "/canvas";
+        java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(10, 8,
+                java.awt.image.BufferedImage.TYPE_INT_RGB), "png", bytes);
+        assertThat(http.send(request(path + "/background").header("Content-Type", "image/png")
+                .PUT(HttpRequest.BodyPublishers.ofByteArray(bytes.toByteArray())).build(),
+                HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(200);
+        assertThat(http.send(request(path + "/name").header("Content-Type", "application/json")
+                .PUT(HttpRequest.BodyPublishers.ofString("{\"name\":\"蓝图\"}")).build(),
+                HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(200);
+        JsonNode meta = json.readTree(get(path).body());
+        assertThat(meta.path("name").asString()).isEqualTo("蓝图");
+        assertThat(meta.path("revision").asLong()).isEqualTo(1);
+        assertThat(http.send(request(path + "/background/1").GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray()).body()).containsExactly(bytes.toByteArray());
+        assertThat(store.findByCode(room.roomCode())).isPresent();
+    }
+
+    @Test
+    void addsOrderedDocumentPagesAndAnIndependentBlankPage() throws Exception {
+        RoomStore.Room room = rooms.createRoom();
+        String path = "/api/rooms/" + room.roomId() + "/canvas/pages";
+        var png = new java.io.ByteArrayOutputStream();
+        javax.imageio.ImageIO.write(new java.awt.image.BufferedImage(8, 8,
+                java.awt.image.BufferedImage.TYPE_INT_RGB), "png", png);
+        String importPath = path + "/" + UUID.randomUUID() + "?reuseFirst=true";
+        var incomplete = postPages(importPath, png.toByteArray(), false, false);
+        assertThat(incomplete.statusCode()).isEqualTo(400);
+        assertThat(json.readTree(get(path).body()).size()).isEqualTo(1);
+
+        var imported = postPages(importPath, png.toByteArray(), true, false);
+        assertThat(imported.statusCode()).isEqualTo(200);
+        var result = json.readTree(imported.body());
+        assertThat(result.path("firstPageId").asString()).isEqualTo(Long.toString(room.roomId()));
+        assertThat(result.path("pages").size()).isEqualTo(2);
+        assertThat(json.readTree(postPages(importPath, png.toByteArray(), true, false).body())).isEqualTo(result);
+        String secondId = result.path("pages").get(1).path("id").asString();
+        assertThat(boards.loadSnapshot(Long.parseLong(secondId))).contains(BoardState.empty(secondId));
+        assertThat(http.send(request("/api/rooms/" + secondId + "/canvas/background/1").GET().build(),
+                HttpResponse.BodyHandlers.ofByteArray()).body()).containsExactly(png.toByteArray());
+
+        var blank = postPages(path + "/" + UUID.randomUUID() + "?reuseFirst=false", null, true, true);
+        assertThat(blank.statusCode()).isEqualTo(200);
+        var pages = json.readTree(get(path).body());
+        assertThat(pages.size()).isEqualTo(3);
+        var last = pages.get(2);
+        assertThat(last.path("id").asString()).isEqualTo(json.readTree(blank.body()).path("firstPageId").asString());
+        assertThat(last.path("revision").asLong()).isZero();
+        assertThat(store.findByCode(room.roomCode())).contains(room);
+    }
+
+    private HttpResponse<String> postPages(String path, byte[] png, boolean complete, boolean blank) throws Exception {
+        var bytes = new java.io.ByteArrayOutputStream();
+        try (var zip = new java.util.zip.ZipOutputStream(bytes)) {
+            if (blank) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("blank"));
+                zip.closeEntry();
+            } else {
+                for (int i = 1; i <= 2; i++) {
+                    zip.putNextEntry(new java.util.zip.ZipEntry(i + ".png"));
+                    zip.write(png);
+                    zip.closeEntry();
+                }
+            }
+            if (complete) {
+                zip.putNextEntry(new java.util.zip.ZipEntry("complete"));
+                zip.closeEntry();
+            }
+        }
+        return http.send(request(path).header("Content-Type", "application/zip")
+                .POST(HttpRequest.BodyPublishers.ofByteArray(bytes.toByteArray())).build(),
+                HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
     void createsAndFindsARoomUsingTheSameStringId() throws Exception {
         HttpResponse<String> created = http.send(request("/api/rooms")
                 .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
