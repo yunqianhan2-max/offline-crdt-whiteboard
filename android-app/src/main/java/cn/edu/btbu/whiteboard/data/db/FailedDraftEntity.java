@@ -56,8 +56,8 @@ public class FailedDraftEntity {
         entity.counter = update.counter();
         entity.type = update.type().wireName();
         entity.payloadJson = OutboxEntity.encodePayload(update);
-        entity.errorCode = code;
         entity.reason = reason;
+        entity.errorCode = code;
         entity.failedAt = failedAt;
         return entity;
     }

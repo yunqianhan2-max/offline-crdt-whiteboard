@@ -78,7 +78,7 @@ public class LocalBoardModelRetryTest {
         PendingStroke stroke = new PendingStroke(0xff2356a0, 12f,
                 Arrays.asList(new StrokePoint(100, 140), new StrokePoint(330, 270)));
         failNextSave.set(true);
-        board.addStroke(stroke);
+        board.addStroke(stroke, () -> assertEquals(Collections.singletonList(stroke), board.failedStrokeDrafts()));
         deliverNextResult();
 
         assertEquals(SubmitResult.Status.FAILED, board.observeSubmission().getValue().status());
@@ -100,14 +100,33 @@ public class LocalBoardModelRetryTest {
     }
 
     @Test
+    public void selectingAnotherPageKeepsItsStrokesIndependent() throws Exception {
+        String otherPage = "second-page";
+        repository.applySnapshot(new RoomSnapshot(otherPage, 1, Collections.emptyList(),
+                Collections.emptySet(), 0, 0));
+        PendingStroke first = PendingStroke.dotOf(80, 120);
+        PendingStroke second = PendingStroke.dotOf(200, 250);
+        board.addStroke(first, null);
+        deliverNextResult();
+        board.selectPage(otherPage);
+        board.addStroke(second, null);
+        deliverNextResult();
+        assertEquals(1, board.observeBoard().getValue().strokeCount());
+        assertEquals(second.points(), board.observeBoard().getValue().visibleStrokes().get(0).points());
+        board.selectPage(ROOM);
+        assertEquals(1, board.observeBoard().getValue().strokeCount());
+        assertEquals(first.points(), board.observeBoard().getValue().visibleStrokes().get(0).points());
+    }
+
+    @Test
     public void retryFailureKeepsOnePreviewAndDiscardLeavesTheSavedStroke() throws Exception {
         PendingStroke first = PendingStroke.dotOf(80, 120);
         PendingStroke second = PendingStroke.dotOf(200, 250);
         failNextSave.set(true);
-        board.addStroke(first);
+        board.addStroke(first, null);
         deliverNextResult();
         failNextSave.set(true);
-        board.addStroke(second);
+        board.addStroke(second, null);
         deliverNextResult();
         assertEquals(Arrays.asList(first, second), board.failedStrokeDrafts());
 

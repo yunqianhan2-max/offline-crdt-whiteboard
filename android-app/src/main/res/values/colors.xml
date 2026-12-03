@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="workspace">#F1F4F2</color>
+    <color name="workspace">#101827</color>
     <color name="paper">#FFFFFF</color>
-    <color name="paper_edge">#C6D0CB</color>
-    <color name="ink">#193D38</color>
-    <color name="pen_blue">#2158A5</color>
-    <color name="pen_red">#A63431</color>
-    <color name="eraser_trail">#664F645D</color>
-    <color name="secondary_text">#4F645D</color>
-    <color name="tool_accent">#176454</color>
+    <color name="paper_edge">#426996</color>
+    <color name="ink">#101C2C</color>
+    <color name="pen_blue">#216CF3</color>
+    <color name="pen_red">#FF8989</color>
+    <color name="eraser_trail">#6656AEFF</color>
+    <color name="secondary_text">#B4C7DF</color>
+    <color name="tool_accent">#56A6FF</color>
 </resources>

@@ -2,6 +2,9 @@ package cn.edu.btbu.whiteboard.ui;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.Bitmap;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -15,7 +18,10 @@ import androidx.core.graphics.ColorUtils;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 import cn.edu.btbu.whiteboard.R;
@@ -32,6 +38,7 @@ public final class LocalInkView extends View {
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final List<Path> finishedPaths = new ArrayList<>();
     private final List<Path> failedPaths = new ArrayList<>();
+    private final Map<PendingStroke, Path> savingStrokes = new LinkedHashMap<>();
     private final List<StrokePoint> draft = new ArrayList<>();
     private final Path draftPath = new Path();
     private final int paperColor;
@@ -42,13 +49,37 @@ public final class LocalInkView extends View {
     private final String emptyHint;
     private List<Stroke> strokes = Collections.emptyList();
     private List<PendingStroke> failedStrokes = Collections.emptyList();
-    private Consumer<PendingStroke> strokeListener;
+    private BiConsumer<PendingStroke, Runnable> strokeListener;
     private Consumer<List<StrokePoint>> eraseListener;
     private int pointerId = MotionEvent.INVALID_POINTER_ID;
     private int penColor;
     private float penWidth = 6f;
     private int draftColor;
     private float draftWidth;
+    // Opaque RGB values represent pens. Transparent black represents an ordered clear operation.
+    static final int PIXEL_ERASE = 0;
+    private final PorterDuffXfermode clearInk = new PorterDuffXfermode(PorterDuff.Mode.CLEAR);
+    private Bitmap background;
+    private boolean pixelEraser;
+    private float eraserDiameter = ERASER_RADIUS * 2;
+
+    void setEraserStyle(boolean pixel, float diameter) {
+        pixelEraser = pixel;
+        eraserDiameter = diameter;
+    }
+
+    Bitmap boardBackground() { return background; }
+
+    void setBoardBackground(Bitmap bitmap) {
+        background = bitmap;
+        invalidate();
+    }
+
+    void cancelGesture() {
+        resetDraft();
+        invalidate();
+    }
+
     private boolean eraserEnabled;
     private boolean draftUsesEraser;
 
@@ -66,7 +97,7 @@ public final class LocalInkView extends View {
         paint.setStrokeJoin(Paint.Join.ROUND);
     }
 
-    void setOnStrokeFinished(Consumer<PendingStroke> listener) {
+    void setOnStrokeFinished(BiConsumer<PendingStroke, Runnable> listener) {
         strokeListener = listener;
     }
 
@@ -84,6 +115,9 @@ public final class LocalInkView extends View {
     }
 
     void setStrokes(List<Stroke> visible) {
+        if (strokes.equals(visible)) {
+            return;
+        }
         strokes = visible;
         finishedPaths.clear();
         for (Stroke stroke : strokes) {
@@ -133,7 +167,8 @@ public final class LocalInkView extends View {
         paint.setStrokeWidth(getResources().getDisplayMetrics().density);
         canvas.drawRect(paper, paint);
 
-        if (strokes.isEmpty() && draft.isEmpty() && failedStrokes.isEmpty()) {
+        if (background == null && strokes.isEmpty() && draft.isEmpty()
+                && failedStrokes.isEmpty() && savingStrokes.isEmpty()) {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(hintColor);
             paint.setTextSize(hintSize);
@@ -148,25 +183,56 @@ public final class LocalInkView extends View {
         canvas.translate(paper.left, paper.top);
         float scale = paper.width() / InkPoint.CANVAS_SIZE;
         canvas.scale(scale, scale);
+        drawContent(canvas, true);
+        canvas.restore();
+    }
+
+    Bitmap exportBoard() {
+        Bitmap image = Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(image);
+        canvas.drawColor(paperColor);
+        drawContent(canvas, false);
+        return image;
+    }
+
+    private void drawContent(Canvas canvas, boolean preview) {
+        if (background != null) {
+            RectF bounds = new RectF(0, 0, background.getWidth(), background.getHeight());
+            android.graphics.Matrix fit = new android.graphics.Matrix();
+            fit.setRectToRect(bounds, new RectF(0, 0, 1000, 1000), android.graphics.Matrix.ScaleToFit.CENTER);
+            paint.setColor(android.graphics.Color.WHITE);
+            paint.setFilterBitmap(true);
+            canvas.drawBitmap(background, fit, paint);
+        }
+        int layer = canvas.saveLayer(0, 0, 1000, 1000, null);
         for (int i = 0; i < strokes.size(); i++) {
             Stroke stroke = strokes.get(i);
             drawInk(canvas, stroke.points(), finishedPaths.get(i), stroke.color(), stroke.width());
         }
+        if (!preview) {
+            canvas.restoreToCount(layer);
+            return;
+        }
         for (int i = 0; i < failedStrokes.size(); i++) {
             PendingStroke stroke = failedStrokes.get(i);
             drawInk(canvas, stroke.points(), failedPaths.get(i),
-                    ColorUtils.setAlphaComponent(stroke.color(), 115), stroke.width());
+                    stroke.color() == PIXEL_ERASE ? PIXEL_ERASE : ColorUtils.setAlphaComponent(stroke.color(), 115), stroke.width());
+        }
+        for (Map.Entry<PendingStroke, Path> entry : savingStrokes.entrySet()) {
+            PendingStroke stroke = entry.getKey();
+            drawInk(canvas, stroke.points(), entry.getValue(), stroke.color(), stroke.width());
         }
         if (!draft.isEmpty()) {
             drawInk(canvas, draft, draftPath,
-                    draftUsesEraser ? eraserColor : draftColor,
-                    draftUsesEraser ? 2 * ERASER_RADIUS : draftWidth);
+                    draftUsesEraser && !pixelEraser ? eraserColor : draftColor,
+                    draftWidth);
         }
         canvas.restore();
     }
 
     private void drawInk(Canvas canvas, List<StrokePoint> points, Path path, int color, float width) {
-        paint.setColor(color);
+        paint.setXfermode(color == PIXEL_ERASE ? clearInk : null);
+        paint.setColor(color == PIXEL_ERASE ? android.graphics.Color.BLACK : color);
         if (points.size() == 1) {
             StrokePoint dot = points.get(0);
             paint.setStyle(Paint.Style.FILL);
@@ -176,6 +242,7 @@ public final class LocalInkView extends View {
             paint.setStrokeWidth(width);
             canvas.drawPath(path, paint);
         }
+        paint.setXfermode(null);
     }
 
     @Override
@@ -188,8 +255,8 @@ public final class LocalInkView extends View {
                 resetDraft();
                 pointerId = event.getPointerId(0);
                 draftUsesEraser = eraserEnabled;
-                draftColor = penColor;
-                draftWidth = penWidth;
+                draftColor = eraserEnabled && pixelEraser ? PIXEL_ERASE : penColor;
+                draftWidth = eraserEnabled ? eraserDiameter : penWidth;
                 addPoint(event.getX(), event.getY());
                 break;
             case MotionEvent.ACTION_MOVE:
@@ -229,12 +296,17 @@ public final class LocalInkView extends View {
     }
 
     private void finishDraft() {
-        if (draftUsesEraser) {
+        if (draftUsesEraser && draftColor != PIXEL_ERASE) {
             if (eraseListener != null) {
                 eraseListener.accept(new ArrayList<>(draft));
             }
         } else if (strokeListener != null) {
-            strokeListener.accept(new PendingStroke(draftColor, draftWidth, draft));
+            PendingStroke stroke = new PendingStroke(draftColor, draftWidth, draft);
+            savingStrokes.put(stroke, new Path(draftPath));
+            strokeListener.accept(stroke, () -> {
+                savingStrokes.remove(stroke);
+                invalidate();
+            });
         }
     }
 
@@ -254,7 +326,7 @@ public final class LocalInkView extends View {
 
     private int coordinate(float offset) {
         int value = Math.round(offset * InkPoint.CANVAS_SIZE / paper.width());
-        return draftUsesEraser ? value : Math.max(0, Math.min(InkPoint.CANVAS_SIZE, value));
+        return draftUsesEraser && draftColor != PIXEL_ERASE ? value : Math.max(0, Math.min(InkPoint.CANVAS_SIZE, value));
     }
 
     private void resetDraft() {
