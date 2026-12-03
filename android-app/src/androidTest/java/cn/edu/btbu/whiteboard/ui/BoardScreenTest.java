@@ -27,7 +27,7 @@ public class BoardScreenTest {
         List<PendingStroke> strokes = new ArrayList<>();
         instrumentation.runOnMainSync(() -> {
             LocalInkView view = createView(300, 300);
-            view.setOnStrokeFinished(strokes::add);
+            collectStrokes(view, strokes);
             send(view, MotionEvent.ACTION_DOWN, 60, 80);
             send(view, MotionEvent.ACTION_MOVE, 180, 220);
             send(view, MotionEvent.ACTION_CANCEL, 180, 220);
@@ -41,12 +41,12 @@ public class BoardScreenTest {
         List<PendingStroke> large = new ArrayList<>();
         instrumentation.runOnMainSync(() -> {
             LocalInkView smallView = createView(300, 300);
-            smallView.setOnStrokeFinished(small::add);
+            collectStrokes(smallView, small);
             send(smallView, MotionEvent.ACTION_DOWN, 75, 225);
             send(smallView, MotionEvent.ACTION_UP, 75, 225);
 
             LocalInkView largeView = createView(600, 600);
-            largeView.setOnStrokeFinished(large::add);
+            collectStrokes(largeView, large);
             send(largeView, MotionEvent.ACTION_DOWN, 150, 450);
             send(largeView, MotionEvent.ACTION_UP, 150, 450);
         });
@@ -62,7 +62,7 @@ public class BoardScreenTest {
         List<PendingStroke> strokes = new ArrayList<>();
         instrumentation.runOnMainSync(() -> {
             LocalInkView view = createView(500, 300);
-            view.setOnStrokeFinished(strokes::add);
+            collectStrokes(view, strokes);
             send(view, MotionEvent.ACTION_DOWN, 10, 10);
             send(view, MotionEvent.ACTION_UP, 10, 10);
         });
@@ -73,6 +73,13 @@ public class BoardScreenTest {
         LocalInkView view = new LocalInkView(instrumentation.getTargetContext(), null);
         view.layout(0, 0, width, height);
         return view;
+    }
+
+    private static void collectStrokes(LocalInkView view, List<PendingStroke> strokes) {
+        view.setOnStrokeFinished((stroke, done) -> {
+            strokes.add(stroke);
+            done.run();
+        });
     }
 
     private static void send(LocalInkView view, int action, float x, float y) {

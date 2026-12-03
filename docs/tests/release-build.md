@@ -6,7 +6,7 @@
 
 在仓库根目录运行：
 
-    .gradlew.bat :android-app:packageCandidate -PwhiteboardServerUrl=http://服务地址:8080
+    .\gradlew.bat :android-app:packageCandidate "-PwhiteboardServerUrl=http://服务地址:8080"
 
 输出文件：
 
@@ -17,8 +17,17 @@
 
 ## 正式签名包
 
-正式包构建需要四个 Gradle 参数。PowerShell 可将它们写在同一行：
+在 PowerShell 中填写团队发布密钥库的绝对路径和别名，按提示输入两个密码。把示例服务地址替换为团队确认的 HTTPS 基址。
 
-    .gradlew.bat :android-app:assembleRelease -PwhiteboardServerUrl=http://服务地址:8080 -PwhiteboardVersionName=1.0.0 -PreleaseStoreFile=keystore路径 -PreleaseStorePassword=keystore密码 -PreleaseKeyAlias=key别名 -PreleaseKeyPassword=key密码
+    $env:ORG_GRADLE_PROJECT_releaseStoreFile = '发布密钥库的绝对路径'
+    $env:ORG_GRADLE_PROJECT_releaseKeyAlias = '发布密钥别名'
+    $env:ORG_GRADLE_PROJECT_releaseStorePassword = [System.Net.NetworkCredential]::new('', (Read-Host '密钥库密码' -AsSecureString)).Password
+    $env:ORG_GRADLE_PROJECT_releaseKeyPassword = [System.Net.NetworkCredential]::new('', (Read-Host '密钥密码' -AsSecureString)).Password
+    .\gradlew.bat :android-app:packageFinal "-PwhiteboardServerUrl=https://服务地址" "-PwhiteboardVersionName=1.0.0"
 
-没有完整签名参数时，Release 变体不会声明发布签名，避免把 Debug 签名误当正式包。
+正式包任务需要这四项签名配置。构建后关闭该 PowerShell 会话即可清除这次输入的环境变量。
+
+输出文件：
+
+    dist/whiteboard-1.0.0.apk
+    dist/whiteboard-1.0.0.apk.sha256

@@ -91,6 +91,31 @@ tasks.register('packageCandidate') {
     }
 }
 
+tasks.register('packageFinal') {
+    group = 'distribution'
+    description = 'Builds the signed release APK and writes its SHA-256 beside it.'
+    dependsOn 'assembleRelease'
+    doFirst {
+        if (!hasReleaseSigning) {
+            throw new GradleException(
+                    'packageFinal requires releaseStoreFile, releaseStorePassword, '
+                            + 'releaseKeyAlias and releaseKeyPassword')
+        }
+    }
+    doLast {
+        File outputDirectory = rootProject.file('dist')
+        outputDirectory.mkdirs()
+        File source = file('build/outputs/apk/release/android-app-release.apk')
+        File finalApk = new File(outputDirectory, 'whiteboard-' + whiteboardVersionName + '.apk')
+        finalApk.bytes = source.bytes
+        byte[] digest = java.security.MessageDigest.getInstance('SHA-256').digest(finalApk.bytes)
+        String sha = digest.collect { String.format('%02x', it & 0xff) }.join()
+        new File(outputDirectory, finalApk.name + '.sha256').text = sha + System.lineSeparator()
+        logger.lifecycle('Final APK: ' + finalApk)
+        logger.lifecycle('SHA-256: ' + sha)
+    }
+}
+
 dependencies {
     implementation project(':crdt-core')
     implementation 'androidx.activity:activity:1.9.3'

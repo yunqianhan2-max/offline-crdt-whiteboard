@@ -21,6 +21,10 @@ final class LocalRoomStore {
         this.database = database;
     }
 
+    BoardDatabase database() {
+        return database;
+    }
+
     @WorkerThread
     RoomEntity create() {
         return database.runInTransaction(() -> {

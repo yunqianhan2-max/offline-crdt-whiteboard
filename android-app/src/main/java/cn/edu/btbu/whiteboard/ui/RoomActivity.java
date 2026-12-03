@@ -23,6 +23,7 @@ public final class RoomActivity extends ComponentActivity {
     private ActivityRoomBinding binding;
     private RoomEntryModel entry;
     private final List<RoomEntity> cachedRooms = new ArrayList<>();
+    private final List<RoomEntity> localCanvases = new ArrayList<>();
     private boolean openingBoard;
 
     @Override
@@ -53,6 +54,15 @@ public final class RoomActivity extends ComponentActivity {
             entry.openOnline(app.database(), callback -> app.roomApi().findByCode(code, callback));
         });
         binding.cachedRooms.setOnClickListener(view -> showCachedRooms());
+        binding.localLibrary.setOnClickListener(view -> showLocalCanvases(rooms));
+        entry.observeCachedRooms(rooms.database()).observe(this, saved -> {
+            localCanvases.clear();
+            for (RoomEntity room : saved) {
+                if (room.roomCode != null) {
+                    localCanvases.add(room);
+                }
+            }
+        });
         entry.observeCachedRooms(app.database()).observe(this, roomsOnDevice -> {
             cachedRooms.clear();
             for (RoomEntity cached : roomsOnDevice) {
@@ -93,6 +103,24 @@ public final class RoomActivity extends ComponentActivity {
         binding.createOnlineRoom.setEnabled(enabled);
         binding.joinOnlineRoom.setEnabled(enabled);
         binding.cachedRooms.setEnabled(enabled);
+        binding.localLibrary.setEnabled(enabled);
+    }
+
+    private void showLocalCanvases(LocalRoomStore rooms) {
+        List<RoomEntity> choices = new ArrayList<>(localCanvases);
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this).setTitle(R.string.local_library);
+        if (choices.isEmpty()) {
+            dialog.setMessage(R.string.local_library_empty).setPositiveButton(android.R.string.ok, null).show();
+            return;
+        }
+        CharSequence[] titles = new CharSequence[choices.size()];
+        for (int index = 0; index < choices.size(); index++) {
+            RoomEntity room = choices.get(index);
+            titles[index] = getString(R.string.board_named_header,
+                    room.roomCode, BoardFiles.title(this, room.roomId, room.lastOpenedAt));
+        }
+        dialog.setItems(titles, (view, index) ->
+                entry.open(() -> rooms.findOpenable(choices.get(index).roomCode))).show();
     }
 
     private void showCachedRooms() {
