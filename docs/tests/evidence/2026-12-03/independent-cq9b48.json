@@ -1,0 +1,37 @@
+{
+  "task": "孙28",
+  "roomCode": "CQ9B48",
+  "roomId": "6429728430169293",
+  "handoff": {
+    "tester": "李康",
+    "source": "孙华为转交的验收回报",
+    "startedAt": "2026-12-03T14:51:00+08:00",
+    "finishedAt": "2026-12-03T14:55:00+08:00",
+    "timePrecision": "minute",
+    "network": "mobile data",
+    "devices": 2,
+    "result": "红米建房，第二台按码加入，笔迹同步成功。"
+  },
+  "redmi": {
+    "screenshot": "independent-cq9b48-redmi.jpg",
+    "sha256": "198d260890d146d0b135af84a03306fc0b26f1adfbf05e9e714ef54c3c1e70a2",
+    "visibleStrokes": 19,
+    "connected": true,
+    "pending": 0,
+    "statusBarNetwork": "4G"
+  },
+  "publicRecheck": {
+    "atUtc": "2026-12-03T07:01:35.748Z",
+    "roomLookup": "https://47.76.151.230/api/rooms/by-code/CQ9B48",
+    "roomLookupStatus": 200,
+    "socket": "wss://47.76.151.230/ws/board",
+    "received": "SNAPSHOT",
+    "strokes": 19,
+    "strokesPerDevice": [
+      18,
+      1
+    ],
+    "tombstones": 0
+  },
+  "secondPhoneScreenshot": "尚未收到"
+}

@@ -84,3 +84,9 @@ SELECT version, description, success FROM flyway_schema_history ORDER BY install
 11 月 30 日 16:34，红米 K70 用手机流量创建 `UW7M6Q`，手绘第一笔后显示「已连接 · 待发 0 条」。16:43，华为 Mate 60 Pro+ 用流量按码进房，显示同一笔。两部手机的 Wi‑Fi 均已关闭，安装包 SHA-256 相同。比较两机本地记录和公网服务快照，首笔编号、作者、逻辑计数、颜色、线宽及全部 42 个坐标一致。[红米写入截图](tests/evidence/2026-11-30/public-phones/redmi-first.png) · [华为收到截图](tests/evidence/2026-11-30/public-phones/huawei-received.png)
 
 16:44，华为也写入了一笔。此时华为和服务器均保存 3 笔，来自红米的 2 笔、华为的 1 笔逐笔一致。红米的 HTTPS 探活返回 HTTP 200，华为浏览器也显示了 `{"status":"UP"}`。华为的单独自动探活用例未返回结果，浏览器探活和实际白板收发分开留证。李康负责的孙28仍待本人独立复现。[华为写入截图](tests/evidence/2026-11-30/public-phones/huawei-write.png) · [手机网络、逐笔核对和截图校验值](tests/evidence/2026-11-30/public-phones/verification.json)
+
+### 孙28 公网独立验收 · 2026 年 12 月 3 日
+
+按孙华为转交的李康验收回报，北京时间 14:51–14:55，两台安卓手机使用移动数据。红米建房 `CQ9B48`，第二台按码加入并看到同步的笔迹。14:55 的红米截图显示 19 笔，已连接，待发 0 条。
+
+15:01 再从公网读取同一房间。HTTPS 查房成功，WSS 返回的快照有 19 笔，分别由两个设备写入 18 笔和 1 笔。孙28 已通过建房和双机同步验收。已归档红米截图和服务端复核记录，第二台手机的截图待补。[红米截图](tests/evidence/2026-12-03/independent-cq9b48-redmi.jpg) · [复核记录与截图 SHA-256](tests/evidence/2026-12-03/independent-cq9b48.json)
