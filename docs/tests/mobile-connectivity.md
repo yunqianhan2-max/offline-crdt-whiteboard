@@ -1,20 +1,15 @@
-# 手机到服务端的连通记录
-
-> 步骤号：张03。主责：张凌昊；协作：孙华为（提供服务地址）、李康（安装 APK）。
-> 目的是在正式联调前先证明「手机 → 服务电脑」这条路是通的：探活、WebSocket 握手、JSON 回显。
-
-## 状态
-
-| 项 | 值 |
+﻿# 鎵嬫満鍒版湇鍔＄鐨勮繛閫氳褰?
+> 姝ラ鍙凤細寮?3銆備富璐ｏ細寮犲噷鏄婏紱鍗忎綔锛氬瓩鍗庝负锛堟彁渚涙湇鍔″湴鍧€锛夈€佹潕搴凤紙瀹夎 APK锛夈€?> 鐩殑鏄湪姝ｅ紡鑱旇皟鍓嶅厛璇佹槑銆屾墜鏈?鈫?鏈嶅姟鐢佃剳銆嶈繖鏉¤矾鏄€氱殑锛氭帰娲汇€乄ebSocket 鎻℃墜銆丣SON 鍥炴樉銆?
+## 鐘舵€?
+| 椤?| 鍊?|
 |---|---|
-| 本机服务端验证 | ✅ 已完成（见下） |
-| 两台真机验证 | **待实测**（表格留空） |
-| 关联步骤 | 张02 `EndpointSmokeTest` |
+| 鏈満鏈嶅姟绔獙璇?| 鉁?宸插畬鎴愶紙瑙佷笅锛?|
+| 涓ゅ彴鐪熸満楠岃瘉 | **寰呭疄娴?*锛堣〃鏍肩暀绌猴級 |
+| 鍏宠仈姝ラ | 寮?2 `EndpointSmokeTest` |
 
-## 一、本机已完成的服务端验证
+## 涓€銆佹湰鏈哄凡瀹屾垚鐨勬湇鍔＄楠岃瘉
 
-2026-11-29 18:03，在本机用 `dev-echo` profile 启动服务（该 profile 排除 DataSource 与 Flyway，
-不依赖 MySQL）：
+2026-11-29 18:03锛屽湪鏈満鐢?`dev-echo` profile 鍚姩鏈嶅姟锛堣 profile 鎺掗櫎 DataSource 涓?Flyway锛?涓嶄緷璧?MySQL锛夛細
 
 ```bash
 ./gradlew :sync-server:bootJar
@@ -22,31 +17,50 @@ java -jar sync-server/build/libs/sync-server-0.1.0-SNAPSHOT.jar \
   --spring.profiles.active=dev-echo --server.address=127.0.0.1 --server.port=8080
 ```
 
-| 检查 | 命令 / 方式 | 结果 |
+| 妫€鏌?| 鍛戒护 / 鏂瑰紡 | 缁撴灉 |
 |---|---|---|
-| 探活 | `GET http://127.0.0.1:8080/healthz` | `HTTP 200`，`{"status":"UP"}` |
-| WebSocket 握手 | 连 `ws://127.0.0.1:8080/ws/board` | 握手成功 |
-| JSON 回显 | 发 `{"version":1,"type":"JOIN","roomId":"42","deviceId":"...","note":"中文回显检查"}` | 原样回显，中文正常 |
+| 鎺㈡椿 | `GET http://127.0.0.1:8080/healthz` | `HTTP 200`锛宍{"status":"UP"}` |
+| WebSocket 鎻℃墜 | 杩?`ws://127.0.0.1:8080/ws/board` | 鎻℃墜鎴愬姛 |
+| JSON 鍥炴樉 | 鍙?`{"version":1,"type":"JOIN","roomId":"42","deviceId":"...","note":"涓枃鍥炴樉妫€鏌?}` | 鍘熸牱鍥炴樉锛屼腑鏂囨甯?|
 
-> 说明：正式 `!dev-echo` profile 下 `/ws/board` 走真实房间处理器（JOIN → SNAPSHOT → UPDATE/ACK），
-> `dev-echo` 只做回显，用于确认「能连上、能收发」。
+> 璇存槑锛氭寮?`!dev-echo` profile 涓?`/ws/board` 璧扮湡瀹炴埧闂村鐞嗗櫒锛圝OIN 鈫?SNAPSHOT 鈫?UPDATE/ACK锛夛紝
+> `dev-echo` 鍙仛鍥炴樉锛岀敤浜庣‘璁ゃ€岃兘杩炰笂銆佽兘鏀跺彂銆嶃€?
+## 涓夈€佹ā鎷熷櫒瀹炴祴锛?026-11-30锛屽凡瀹屾垚锛?
+鍦ㄩ浄鐢垫ā鎷熷櫒锛坄172.16.1.4/24`锛屽涓诲埆鍚?`172.16.1.2`锛変笂锛岀敤**姝ｅ紡 profile + 鏈満 MySQL 8.0** 璺戦€氾細
 
-## 二、两台真机验证（待实测）
+| 妫€鏌?| 缁撴灉 |
+|---|---|
+| 妯℃嫙鍣ㄥ唴 `curl http://172.16.1.2:8080/healthz` | `{"status":"UP"}` |
+| 妯℃嫙鍣ㄥ唴 `POST /api/rooms` | 201锛岃繑鍥?`{"roomId":"2","roomCode":"3JWA5C"}` |
+| App銆屽垱寤哄湪绾挎埧闂淬€?| 寤烘埧鎴愬姛锛岃繘鍏ユ埧闂撮〉鏄剧ず銆屾埧闂?UD4SUM 路 宸茶繛鎺?路 寰呭彂 0 鏉°€?|
+| App 鐢讳竴绗?| 鏄剧ず銆? 绗?/ 宸蹭繚瀛樺埌鏈満 / 寰呭彂 0 鏉°€?|
+| 鏈嶅姟绔?MySQL | `stroke` 琛ㄦ湁璇ョ瑪锛宍accepted_update` 鏈?`deviceId:1`锛宍room.max_seen_counter=1` |
+| 鍙︿竴绔紙鑴氭湰瀹㈡埛绔級JOIN 鍚屾埧 | 鏀跺埌 SNAPSHOT锛歚strokes=1 maxSeen=1`锛岄殢鍚庡彂鍑虹殑 UPDATE 寰楀埌 ACK |
+| 骞挎挱鍥?App | App 鍙樹负銆? 绗斻€嶏紝绾㈣壊绗旇抗鏄剧ず鍑烘潵 |
 
-### 前置
+> 缁撹锛氭ā鎷熷櫒 鈫?鏈嶅姟绔?鈫?鏁版嵁搴撴暣鏉￠摼璺€氾紱銆孉pp 鎻愪氦 鈫?钀藉簱 鈫?ACK 鈫?瀵圭鍙銆嶅弻鍚戦兘楠岃繃銆?> 涔嬪墠鐨?404 鏄洜涓虹敤浜?`dev-echo` profile鈥斺€旇 profile 鎸夎璁′笉娉ㄥ唽 `/api/rooms`銆?
+### 鏈満鏁版嵁搴撳噯澶囷紙鍙鐜帮級
 
-1. 服务电脑与两台手机在同一 Wi-Fi（或同一热点）。
-2. 服务电脑防火墙放行 8080（或改用约定端口）。
-3. 两台手机都能用浏览器打开 `http://<电脑IP>:8080/healthz`。
+```sql
+CREATE DATABASE whiteboard CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE USER 'whiteboard'@'%' IDENTIFIED BY '<鑷畾涔夊瘑鐮?';
+GRANT ALL PRIVILEGES ON whiteboard.* TO 'whiteboard'@'%';
+```
 
-### 步骤
+鍚姩锛團lyway 鑷姩寤鸿〃锛夛細
 
-1. 电脑上查局域网 IP：`ipconfig`，记下 IPv4。
-2. 启动服务，绑定 `0.0.0.0`（默认即可）。
-3. 两台手机浏览器访问 `http://<IP>:8080/healthz`，确认返回 `{"status":"UP"}`。
-4. 安装同一 APK，在 App 里把服务地址设为 `http://<IP>:8080`。
-5. 跑 `EndpointSmokeTest`：
+```bash
+WHITEBOARD_DB_PASSWORD=<鑷畾涔夊瘑鐮? java -jar sync-server/build/libs/sync-server-0.1.0-SNAPSHOT.jar
+```
 
+## 鍥涖€佷袱鍙扮湡鏈洪獙璇侊紙寰呭疄娴嬶級
+
+### 鍓嶇疆
+
+1. 鏈嶅姟鐢佃剳涓庝袱鍙版墜鏈哄湪鍚屼竴 Wi-Fi锛堟垨鍚屼竴鐑偣锛夈€?2. 鏈嶅姟鐢佃剳闃茬伀澧欐斁琛?8080锛堟垨鏀圭敤绾﹀畾绔彛锛夈€?3. 涓ゅ彴鎵嬫満閮借兘鐢ㄦ祻瑙堝櫒鎵撳紑 `http://<鐢佃剳IP>:8080/healthz`銆?
+### 姝ラ
+
+1. 鐢佃剳涓婃煡灞€鍩熺綉 IP锛歚ipconfig`锛岃涓?IPv4銆?2. 鍚姩鏈嶅姟锛岀粦瀹?`0.0.0.0`锛堥粯璁ゅ嵆鍙級銆?3. 涓ゅ彴鎵嬫満娴忚鍣ㄨ闂?`http://<IP>:8080/healthz`锛岀‘璁よ繑鍥?`{"status":"UP"}`銆?4. 瀹夎鍚屼竴 APK锛屽湪 App 閲屾妸鏈嶅姟鍦板潃璁句负 `http://<IP>:8080`銆?5. 璺?`EndpointSmokeTest`锛?
    ```bash
    adb shell am instrument -w \
      -e baseUrl http://<IP>:8080 \
@@ -54,30 +68,27 @@ java -jar sync-server/build/libs/sync-server-0.1.0-SNAPSHOT.jar \
      cn.edu.btbu.whiteboard.test/androidx.test.runner.AndroidJUnitRunner
    ```
 
-6. 记录两台设备的结果；测试会把实际返回写进各自 `files/endpoint-smoke-*.log`。
+6. 璁板綍涓ゅ彴璁惧鐨勭粨鏋滐紱娴嬭瘯浼氭妸瀹為檯杩斿洖鍐欒繘鍚勮嚜 `files/endpoint-smoke-*.log`銆?
+### 璁板綍琛紙瀹炴祴鏃跺～鍐欙級
 
-### 记录表（实测时填写）
-
-| 项 | 手机 A | 手机 B |
+| 椤?| 鎵嬫満 A | 鎵嬫満 B |
 |---|---|---|
-| 型号 / 系统版本 | 待实测 | 待实测 |
-| APK 版本 / Git SHA | 待实测 | 待实测 |
-| 服务地址 | 待实测 | 待实测 |
-| `/healthz` 状态码与内容 | 待实测 | 待实测 |
-| WebSocket 握手 | 待实测 | 待实测 |
-| 回显内容 | 待实测 | 待实测 |
-| 证据文件路径 | 待实测 | 待实测 |
+| 鍨嬪彿 / 绯荤粺鐗堟湰 | 寰呭疄娴?| 寰呭疄娴?|
+| APK 鐗堟湰 / Git SHA | 寰呭疄娴?| 寰呭疄娴?|
+| 鏈嶅姟鍦板潃 | 寰呭疄娴?| 寰呭疄娴?|
+| `/healthz` 鐘舵€佺爜涓庡唴瀹?| 寰呭疄娴?| 寰呭疄娴?|
+| WebSocket 鎻℃墜 | 寰呭疄娴?| 寰呭疄娴?|
+| 鍥炴樉鍐呭 | 寰呭疄娴?| 寰呭疄娴?|
+| 璇佹嵁鏂囦欢璺緞 | 寰呭疄娴?| 寰呭疄娴?|
 
-## 三、已知坑
+## 涓夈€佸凡鐭ュ潙
 
-| 现象 | 原因 / 处理 |
+| 鐜拌薄 | 鍘熷洜 / 澶勭悊 |
 |---|---|
-| 手机打不开 `/healthz` | 电脑防火墙、AP 隔离（路由器隔离同一 Wi-Fi 的设备） |
-| 握手 404 | 用了 `dev-echo` 之外的 profile 但服务未起；或端口不对 |
-| .NET `ClientWebSocket` 报 `Connection` 头无效 | 客户端校验过严，属客户端怪癖；用 Android/Node 客户端不受影响 |
-| 模拟器（雷电）连不上 | 雷电需完全启动后 `5555` 才监听；模拟器访问宿主机用 `10.0.2.2` |
+| 鎵嬫満鎵撲笉寮€ `/healthz` | 鐢佃剳闃茬伀澧欍€丄P 闅旂锛堣矾鐢卞櫒闅旂鍚屼竴 Wi-Fi 鐨勮澶囷級 |
+| 鎻℃墜 404 | 鐢ㄤ簡 `dev-echo` 涔嬪鐨?profile 浣嗘湇鍔℃湭璧凤紱鎴栫鍙ｄ笉瀵?|
+| .NET `ClientWebSocket` 鎶?`Connection` 澶存棤鏁?| 瀹㈡埛绔牎楠岃繃涓ワ紝灞炲鎴风鎬櫀锛涚敤 Android/Node 瀹㈡埛绔笉鍙楀奖鍝?|
+| 妯℃嫙鍣紙闆风數锛夎繛涓嶄笂 | 闆风數闇€瀹屽叏鍚姩鍚?`5555` 鎵嶇洃鍚紱妯℃嫙鍣ㄨ闂涓绘満鐢?`10.0.2.2` |
 
-## 四、结论
-
-本机侧（探活 + 握手 + 回显）已验证通过；两台手机的局域网结果待实测后补入表格，
-再作为张02 的完成依据。
+## 鍥涖€佺粨璁?
+鏈満渚э紙鎺㈡椿 + 鎻℃墜 + 鍥炴樉锛夊凡楠岃瘉閫氳繃锛涗袱鍙版墜鏈虹殑灞€鍩熺綉缁撴灉寰呭疄娴嬪悗琛ュ叆琛ㄦ牸锛?鍐嶄綔涓哄紶02 鐨勫畬鎴愪緷鎹€?

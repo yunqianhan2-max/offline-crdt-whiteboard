@@ -394,7 +394,61 @@ public class SyncClientTest {
                 board.visibleStrokes().get(1).strokeId());
     }
 
+    // ------------------------------------------------------------ 安卓补发补丁回归
+
+    @Test
+    public void opsThatFailedToSend_areRetriedAfterFirstAck() {
+        client.open(ROOM);
+        transport.listener.onOpen();
+        transport.listener.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
+
+        // 第一笔正常发出
+        SubmitResult first = submitAndWait(PendingStroke.dotOf(1f, 1f));
+        String op1 = first.opIds().get(0);
+
+        // 模拟发送队列满：后两笔发不出去
+        transport.failUpdates = true;
+        SubmitResult second = submitAndWait(PendingStroke.dotOf(2f, 2f));
+        SubmitResult third = submitAndWait(PendingStroke.dotOf(3f, 3f));
+        transport.failUpdates = false;
+
+        assertEquals("只有第一笔真正发出去了", 1, countUpdates());
+
+        // 只收到第一笔的保存回执
+        transport.listener.onMessage(ackJson(op1));
+
+        assertEquals("收到 ACK 后必须把剩下两笔补发出去", 3, countUpdates());
+        assertEquals(1, countUpdatesFor(second.opIds().get(0)));
+        assertEquals(1, countUpdatesFor(third.opIds().get(0)));
+    }
+
+    @Test
+    public void pendingAfterAck_keepsWatchdogAlive() {
+        client.open(ROOM);
+        transport.listener.onOpen();
+        transport.listener.onMessage(ProtocolCodec.emptySnapshotJson(ROOM));
+
+        SubmitResult first = submitAndWait(PendingStroke.dotOf(4f, 4f));
+
+        transport.failUpdates = true;
+        submitAndWait(PendingStroke.dotOf(5f, 5f));   // 发不出去
+        transport.listener.onMessage(ackJson(first.opIds().get(0)));
+
+        assertTrue("队列里还有待发时，ACK 看门狗不能撤",
+                scheduler.pending() > 0);
+    }
+
     // ------------------------------------------------------------ helpers
+
+    private int countUpdates() {
+        int count = 0;
+        for (String text : transport.sent) {
+            if (text.contains("\"type\":\"UPDATE\"")) {
+                count++;
+            }
+        }
+        return count;
+    }
 
     /** 模拟“上一次会话已经落过快照”，这样离线提交才有合法房间可用。 */
     private void openInitializedRepository() {
@@ -491,6 +545,8 @@ public class SyncClientTest {
         final List<String> sent = new ArrayList<>();
         boolean closed;
         int connectCount;
+        /** 模拟发送队列满：为 true 时 UPDATE 发送失败且不记录。 */
+        boolean failUpdates;
 
         @Override
         public void connect(String url, Listener listener) {
@@ -501,8 +557,13 @@ public class SyncClientTest {
         }
 
         @Override
-        public void send(String text) {
+        public boolean send(String text) {
+            if (failUpdates && text.contains("\"type\":\"UPDATE\"")) {
+                // 模拟发送队列满 / 连接已断
+                return false;
+            }
             sent.add(text);
+            return true;
         }
 
         @Override
