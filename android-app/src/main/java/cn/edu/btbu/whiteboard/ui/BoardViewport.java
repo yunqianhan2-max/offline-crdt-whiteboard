@@ -56,14 +56,28 @@ public final class BoardViewport extends FrameLayout {
         positionPages();
     }
 
-    private int baseSide() {
+    private int baseSide(int width, int height) {
         if (pages.size() == 1 && pages.get(0).revision().equals("0")) {
-            return Math.max(getWidth(), getHeight());
+            return Math.max(width, height);
         }
-        return getWidth();
+        return width;
     }
 
-    private float side() { return baseSide() * zoom; }
+    @Override protected void onMeasure(int widthSpec, int heightSpec) {
+        // Measure the square sheet before FrameLayout lays it out with its pan offset.
+        // Changing its LayoutParams in onSizeChanged is too late for the first frame.
+        if (!pages.isEmpty() && MeasureSpec.getMode(widthSpec) == MeasureSpec.EXACTLY
+                && MeasureSpec.getMode(heightSpec) == MeasureSpec.EXACTLY) {
+            int base = baseSide(MeasureSpec.getSize(widthSpec), MeasureSpec.getSize(heightSpec));
+            for (int i = 0; i < getChildCount(); i++) {
+                LayoutParams params = (LayoutParams) getChildAt(i).getLayoutParams();
+                params.width = params.height = base;
+            }
+        }
+        super.onMeasure(widthSpec, heightSpec);
+    }
+
+    private float side() { return baseSide(getWidth(), getHeight()) * zoom; }
     private float stride() { return side() + 4 * getResources().getDisplayMetrics().density; }
 
     @Override protected void onSizeChanged(int w, int h, int oldw, int oldh) {
@@ -120,7 +134,7 @@ public final class BoardViewport extends FrameLayout {
 
     private void place(View view, int index) {
         LayoutParams params = (LayoutParams) view.getLayoutParams();
-        int base = baseSide();
+        int base = baseSide(getWidth(), getHeight());
         if (params.width != base || params.height != base) {
             params.width = params.height = base;
             view.setLayoutParams(params);

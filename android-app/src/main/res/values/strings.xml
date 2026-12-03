@@ -3,6 +3,8 @@
     <string name="app_name">协作白板</string>
     <string name="room_page_title">白板房间</string>
     <string name="create_online_room">创建联网房间</string>
+    <string name="room_endpoint_error">%1$s\n请求地址：%2$s</string>
+    <string name="reset_server">恢复安装包默认服务地址</string>
     <string name="join_online_room">按码加入联网房间</string>
     <string name="cached_rooms">打开已缓存的房间</string>
     <string name="invalid_server_address">服务器地址无效，请检查调试包配置。</string>

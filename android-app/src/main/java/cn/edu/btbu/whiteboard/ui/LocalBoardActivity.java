@@ -52,6 +52,11 @@ public final class LocalBoardActivity extends ComponentActivity {
     private BoardFiles.Page displayedBackground;
     private BoardFiles.Page loadingBackground;
     private boolean changingPages;
+    private boolean exporting;
+    private String visitId = java.util.UUID.randomUUID().toString();
+    private volatile long lastArrival;
+    private final ScheduledExecutorService visitWorker = Executors.newSingleThreadScheduledExecutor();
+    private ScheduledFuture<?> visitPolling;
     private final SharedPreferences.OnSharedPreferenceChangeListener pageObserver = (prefs, key) -> {
         if (files.pagesKey().equals(key) && !changingPages && !isFinishing() && !isDestroyed()) {
             updatePages(files.cachedPages(), selectedPageId);
@@ -105,6 +110,8 @@ public final class LocalBoardActivity extends ComponentActivity {
         pages = files.cachedPages();
         selectedPageId = pages.get(0).id();
         if (savedInstanceState != null) {
+            visitId = savedInstanceState.getString("visitId", visitId);
+            lastArrival = savedInstanceState.getLong("lastArrival");
             String prepared = savedInstanceState.getString("prepared");
             if (prepared != null) preparedExport = new java.io.File(getCacheDir(), prepared);
             exportType = savedInstanceState.getString("format", "png");
@@ -118,6 +125,20 @@ public final class LocalBoardActivity extends ComponentActivity {
         binding.boardTitle.setText(files.title());
         binding.roomLabel.setText(getString(R.string.local_board_title, roomCode));
         binding.rename.setOnClickListener(v -> rename());
+        binding.boardTitle.setOnClickListener(v -> rename());
+        binding.roomActions.setVisibility(online ? View.VISIBLE : View.GONE);
+        binding.roomActions.setOnClickListener(v -> {
+            PopupMenu menu = new PopupMenu(this, v);
+            menu.getMenu().add("添加共享空白页").setOnMenuItemClickListener(item -> binding.addBlankPage.performClick());
+            menu.getMenu().add("修改房间名称").setOnMenuItemClickListener(item -> binding.rename.performClick());
+            menu.getMenu().add("导入图片或 PDF").setOnMenuItemClickListener(item -> binding.addFile.performClick());
+            menu.getMenu().add("导出文件").setOnMenuItemClickListener(item -> {
+                if (binding.export.isEnabled()) binding.export.performClick();
+                else toast("请等待画布就绪");
+                return true;
+            });
+            menu.show();
+        });
         binding.addFile.setOnClickListener(v -> {
             if (canChangePages()) picker.launch(new String[]{"image/*", "application/pdf"});
         });
@@ -312,7 +333,7 @@ public final class LocalBoardActivity extends ComponentActivity {
         boolean initialized = !changingPages && snapshot != null && snapshot.initialized();
         boolean readyToDraw = initialized && pages.get(indexOfPage(selectedPageId)).equals(displayedBackground);
         boolean eraserEnabled = binding.eraser.isChecked();
-        binding.export.setEnabled(readyToDraw);
+        binding.export.setEnabled(readyToDraw && !exporting && !busy);
         binding.eraser.setEnabled(initialized && !board.isEraseInProgress());
         binding.penColor.setEnabled(!eraserEnabled);
         binding.penWidth.setEnabled(!eraserEnabled);
@@ -415,6 +436,8 @@ public final class LocalBoardActivity extends ComponentActivity {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        out.putString("visitId", visitId);
+        out.putLong("lastArrival", lastArrival);
         if (preparedExport != null) out.putString("prepared", preparedExport.getName());
         out.putBoolean("browsing", browsing);
         out.putString("page", selectedPageId);
@@ -430,6 +453,11 @@ public final class LocalBoardActivity extends ComponentActivity {
         if (files == null) return;
         files.observePages(pageObserver);
         if (!changingPages) updatePages(files.cachedPages(), selectedPageId);
+        if (connectedRoom) {
+            UserProfile profile = UserProfile.read(this);
+            if (!profile.nickname().isEmpty()) visitPolling = visitWorker.scheduleWithFixedDelay(
+                    () -> pollVisits(profile), 0, 3, TimeUnit.SECONDS);
+        }
         if (connectedRoom) polling = worker.scheduleWithFixedDelay(() -> {
             try {
                 List<BoardFiles.Page> updated = files.refreshPages();
@@ -444,9 +472,32 @@ public final class LocalBoardActivity extends ComponentActivity {
         }, 0, 3, TimeUnit.SECONDS);
     }
 
+    private void pollVisits(UserProfile profile) {
+        try {
+            if (lastArrival == 0) lastArrival = files.registerVisit(visitId, profile);
+            var arrivals = files.arrivals(lastArrival);
+            if (arrivals.length() == 0) return;
+            List<String> names = new java.util.ArrayList<>();
+            for (int i = 0; i < arrivals.length(); i++) {
+                var visit = arrivals.getJSONObject(i);
+                names.add(UserProfile.icon(visit.getInt("avatar")) + " " + visit.getString("nickname"));
+                lastArrival = visit.getLong("seq");
+            }
+            runOnUiThread(() -> {
+                if (getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                    Toast.makeText(this, android.text.TextUtils.join("、", names) + " 加入了房间",
+                            Toast.LENGTH_LONG).show();
+                }
+            });
+        } catch (Exception ex) {
+            android.util.Log.d("RoomVisits", "Will retry room presence", ex);
+        }
+    }
+
     @Override protected void onStop() {
         if (files != null) files.removePageObserver(pageObserver);
         if (polling != null) polling.cancel(false);
+        if (visitPolling != null) visitPolling.cancel(false);
         super.onStop();
     }
 
@@ -454,6 +505,7 @@ public final class LocalBoardActivity extends ComponentActivity {
         for (Runnable cleanup : previewCleanup.values()) cleanup.run();
         previewCleanup.clear();
         worker.shutdown();
+        visitWorker.shutdownNow();
         super.onDestroy();
     }
 
@@ -598,29 +650,44 @@ public final class LocalBoardActivity extends ComponentActivity {
     }
 
     private void selectExport() {
-        String[] formats = {"PDF", "PNG", "JPG"};
-        String[] mime = {"application/pdf", "image/png", "image/jpeg"};
-        new AlertDialog.Builder(this).setTitle("导出画布").setItems(formats, (d,i) -> {
-            exportType = formats[i].toLowerCase(Locale.ROOT);
+        String[] formats = {"pdf", "png", "jpg", "pdf"};
+        String[] options = connectedRoom ? new String[]{"当前页 PDF", "当前页 PNG", "当前页 JPG", "房间全部已同步页面 PDF"}
+                : new String[]{"当前页 PDF", "当前页 PNG", "当前页 JPG"};
+        String[] mime = {"application/pdf", "image/png", "image/jpeg", "application/pdf"};
+        new AlertDialog.Builder(this).setTitle("导出画布").setItems(options, (d,i) -> {
+            boolean wholeRoom = i == 3;
+            exportType = formats[i];
             String name = files.title();
-            if (pages.size() > 1) name += "-" + (indexOfPage(selectedPageId) + 1);
+            if (!wholeRoom && pages.size() > 1) name += "-" + (indexOfPage(selectedPageId) + 1);
             Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(mime[i]).putExtra(Intent.EXTRA_TITLE, name + "." + exportType);
-            Bitmap board = binding.inkView.exportBoard();
+            Bitmap bitmap = wholeRoom ? null : binding.inkView.exportBoard();
             String format = exportType;
-            binding.export.setEnabled(false);
+            exporting = true;
+            updateBoardControls(board);
+            if (wholeRoom) toast("正在准备全部已同步页面");
             work(() -> {
-                java.io.File target = java.io.File.createTempFile("board-", "." + format, getCacheDir());
-                try (OutputStream out = new java.io.FileOutputStream(target)) {
-                    writeExport(board, format, out);
+                try {
+                    java.io.File target = java.io.File.createTempFile("board-", "." + format, getCacheDir());
+                    try (OutputStream out = new java.io.FileOutputStream(target)) {
+                        if (wholeRoom) files.exportSharedPdf(out);
+                        else writeExport(bitmap, format, out);
+                    } catch (Exception ex) {
+                        target.delete();
+                        throw ex;
+                    }
+                    runOnUiThread(() -> {
+                        if (isDestroyed() || isFinishing()) { target.delete(); return; }
+                        preparedExport = target;
+                        destination.launch(intent);
+                    });
                 } finally {
-                    runOnUiThread(() -> binding.export.setEnabled(true));
+                    if (bitmap != null) bitmap.recycle();
+                    runOnUiThread(() -> {
+                        exporting = false;
+                        if (!isDestroyed() && !isFinishing()) updateBoardControls(board);
+                    });
                 }
-                runOnUiThread(() -> {
-                    if (isDestroyed() || isFinishing()) { target.delete(); return; }
-                    preparedExport = target;
-                    destination.launch(intent);
-                });
             });
         }).show();
     }

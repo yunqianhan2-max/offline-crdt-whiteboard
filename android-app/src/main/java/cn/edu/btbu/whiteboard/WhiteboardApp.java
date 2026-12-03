@@ -189,6 +189,12 @@ public final class WhiteboardApp extends Application {
         this.roomApi = new RoomApi(httpClient, trimmed, this::runOnMain);
     }
 
+    public void resetServerBaseUrl() {
+        getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit().remove(KEY_SERVER_BASE_URL).apply();
+        serverBaseUrl = DEFAULT_SERVER_BASE_URL;
+        roomApi = new RoomApi(httpClient, serverBaseUrl, this::runOnMain);
+    }
+
     /** 读取上次保存的服务地址；没有就用构建期默认值。 */
     private String loadServerBaseUrl() {
         String saved = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)

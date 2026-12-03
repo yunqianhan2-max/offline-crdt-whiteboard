@@ -13,6 +13,7 @@ import java.util.List;
 
 import cn.edu.btbu.whiteboard.R;
 import cn.edu.btbu.whiteboard.WhiteboardApp;
+import cn.edu.btbu.whiteboard.R;
 import cn.edu.btbu.whiteboard.data.db.RoomEntity;
 import cn.edu.btbu.whiteboard.databinding.ActivityRoomBinding;
 
@@ -25,12 +26,27 @@ public final class RoomActivity extends ComponentActivity {
     private final List<RoomEntity> cachedRooms = new ArrayList<>();
     private final List<RoomEntity> localRooms = new ArrayList<>();
     private boolean openingBoard;
+    private final androidx.activity.result.ActivityResultLauncher<Intent> editProfile =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+                if (UserProfile.read(this).nickname().isEmpty()) finish();
+                else showProfile();
+            });
+
+    private void showProfile() {
+        UserProfile profile = UserProfile.read(this);
+        binding.profile.setText(UserProfile.icon(profile.avatar()) + "  " + profile.nickname());
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         binding = ActivityRoomBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
+        showProfile();
+        binding.profile.setOnClickListener(v -> editProfile.launch(new Intent(this, ProfileActivity.class)));
+        if (savedInstanceState == null && UserProfile.read(this).nickname().isEmpty()) {
+            editProfile.launch(new Intent(this, ProfileActivity.class));
+        }
 
         WhiteboardApp app = WhiteboardApp.from(this);
         LocalRoomStore rooms = app.previewRooms().localRooms();
@@ -72,15 +88,31 @@ public final class RoomActivity extends ComponentActivity {
             binding.cachedRooms.setVisibility(cachedRooms.isEmpty() ? View.GONE : View.VISIBLE);
             updateControls();
         });
-        entry.loading().observe(this, busy -> updateControls());
+        binding.resetServer.setOnClickListener(view -> {
+            app.resetServerBaseUrl();
+            binding.roomError.setVisibility(View.GONE);
+            binding.resetServer.setVisibility(View.GONE);
+        });
+        entry.loading().observe(this, busy -> {
+            if (Boolean.TRUE.equals(busy)) {
+                binding.roomError.setVisibility(View.GONE);
+                binding.resetServer.setVisibility(View.GONE);
+            }
+            updateControls();
+        });
         entry.result().observe(this, result -> {
             if (result == null) {
                 return;
             }
             entry.consumeResult();
             if (result.room == null) {
-                binding.roomCode.setError(result.apiError == null
-                        ? getString(result.errorMessage) : result.apiError);
+                String message = result.apiError == null ? getString(result.errorMessage)
+                        : getString(R.string.room_endpoint_error, result.apiError, app.serverBaseUrl());
+                binding.roomError.setText(message);
+                binding.roomError.setVisibility(View.VISIBLE);
+                if (result.online && !WhiteboardApp.DEFAULT_SERVER_BASE_URL.equals(app.serverBaseUrl())) {
+                    binding.resetServer.setVisibility(View.VISIBLE);
+                }
             } else {
                 openBoard(result.room, result.online);
             }

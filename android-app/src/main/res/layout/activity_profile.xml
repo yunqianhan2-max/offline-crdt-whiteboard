@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="24dp" android:fitsSystemWindows="true"
+    android:background="@color/workspace">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="个人资料" android:textSize="28sp" android:textColor="@color/paper"/>
+    <EditText android:id="@+id/nickname" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:hint="昵称（最多 24 个字符）" android:singleLine="true" android:inputType="textPersonName"/>
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+        android:text="头像" android:labelFor="@+id/avatar" android:textColor="@color/paper"/>
+    <Spinner android:id="@id/avatar" android:layout_width="match_parent" android:layout_height="48dp"/>
+    <Button android:id="@+id/save" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="保存个人资料"/>
+</LinearLayout>

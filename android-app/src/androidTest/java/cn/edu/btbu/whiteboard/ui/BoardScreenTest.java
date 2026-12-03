@@ -5,11 +5,13 @@ import static org.junit.Assert.assertTrue;
 
 import android.app.Instrumentation;
 import android.view.MotionEvent;
+import android.view.View;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 import org.junit.Test;
@@ -21,6 +23,35 @@ import cn.edu.btbu.whiteboard.data.model.StrokePoint;
 @RunWith(AndroidJUnit4.class)
 public class BoardScreenTest {
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
+
+    @Test
+    public void blankBoardAcceptsAllFourCornersOnFirstPortraitLayout() {
+        instrumentation.runOnMainSync(() -> {
+            BoardViewport viewport = new BoardViewport(instrumentation.getTargetContext(), null);
+            LocalInkView editor = new LocalInkView(viewport.getContext(), null);
+            List<PendingStroke> strokes = new ArrayList<>();
+            editor.setOnStrokeFinished((stroke, done) -> {
+                strokes.add(stroke);
+                done.run();
+            });
+            viewport.addView(editor);
+            viewport.initialize(editor, null);
+            viewport.setPages(Collections.singletonList(new BoardFiles.Page("1", "0")), 0);
+            viewport.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(700, View.MeasureSpec.EXACTLY));
+            viewport.layout(0, 0, 400, 700);
+            assertEquals(700, editor.getWidth());
+            assertEquals(700, editor.getHeight());
+            assertEquals(-150f, editor.getX(), 0.01f);
+            for (int x : new int[]{2, 398}) {
+                for (int y : new int[]{2, 698}) {
+                    send(viewport, MotionEvent.ACTION_DOWN, x, y);
+                    send(viewport, MotionEvent.ACTION_UP, x, y);
+                }
+            }
+            assertEquals(4, strokes.size());
+        });
+    }
 
     @Test
     public void canceledWritingDoesNotSubmit() {
@@ -75,7 +106,7 @@ public class BoardScreenTest {
         return view;
     }
 
-    private static void send(LocalInkView view, int action, float x, float y) {
+    private static void send(View view, int action, float x, float y) {
         MotionEvent event = MotionEvent.obtain(0, 0, action, x, y, 0);
         try {
             view.dispatchTouchEvent(event);

@@ -21,6 +21,8 @@
             android:textSize="30sp"
             android:textStyle="bold" />
 
+        <Button android:id="@+id/profile" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:contentDescription="编辑个人资料" />
         <Button
             android:id="@+id/create_online_room"
             android:layout_width="match_parent"
@@ -43,6 +45,21 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:text="@string/join_online_room" />
+
+        <TextView
+            android:id="@+id/room_error"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:accessibilityLiveRegion="polite"
+            android:textColor="@color/pen_red"
+            android:visibility="gone" />
+
+        <Button
+            android:id="@+id/reset_server"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="@string/reset_server"
+            android:visibility="gone" />
 
         <Button
             android:id="@+id/cached_rooms"

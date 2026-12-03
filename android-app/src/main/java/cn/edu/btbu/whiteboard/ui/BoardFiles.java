@@ -123,6 +123,61 @@ final class BoardFiles {
         }
     }
 
+    long registerVisit(String visitId, UserProfile profile) throws Exception {
+        HttpUrl url = visits().addPathSegment(visitId).build();
+        JSONObject member = new JSONObject().put("nickname", profile.nickname()).put("avatar", profile.avatar());
+        RequestBody body = RequestBody.create(MediaType.get("application/json"), member.toString());
+        try (Response response = execute(new Request.Builder().url(url).put(body).build())) {
+            return Long.parseLong(response.body().string());
+        }
+    }
+
+    JSONArray arrivals(long after) throws Exception {
+        HttpUrl url = visits().addQueryParameter("after", Long.toString(after)).build();
+        try (Response response = execute(new Request.Builder().url(url).build())) {
+            return new JSONArray(response.body().string());
+        }
+    }
+
+    private HttpUrl.Builder visits() {
+        return HttpUrl.get(app.serverBaseUrl()).newBuilder().addPathSegments("api/rooms")
+                .addPathSegment(room).addPathSegment("visits");
+    }
+
+    void exportSharedPdf(OutputStream out) throws Exception {
+        List<Page> manifest = refreshPages();
+        android.graphics.pdf.PdfDocument pdf = new android.graphics.pdf.PdfDocument();
+        try {
+            for (int i = 0; i < manifest.size(); i++) {
+                Page page = manifest.get(i);
+                HttpUrl url = canvas(page.id()).addPathSegment("snapshot").build();
+                cn.edu.btbu.whiteboard.data.model.RoomSnapshot snapshot;
+                try (Response response = execute(new Request.Builder().url(url).build())) {
+                    snapshot = cn.edu.btbu.whiteboard.sync.ProtocolCodec.decodeSnapshot(response.body().string());
+                }
+                var visible = new ArrayList<>(snapshot.strokes());
+                visible.removeIf(stroke -> snapshot.erasedStrokeIds().contains(stroke.strokeId()));
+                visible.sort(cn.edu.btbu.whiteboard.data.model.Stroke.drawingOrder());
+                Bitmap background = loadImage(page);
+                var render = new java.util.concurrent.FutureTask<Bitmap>(() -> {
+                    LocalInkView renderer = new LocalInkView(app, null);
+                    renderer.setBoardBackground(background);
+                    renderer.setStrokes(visible);
+                    return renderer.exportBoard();
+                });
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(render);
+                Bitmap bitmap = render.get();
+                try {
+                    var sheet = pdf.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(SIDE, SIDE, i + 1).create());
+                    try {
+                        sheet.getCanvas().drawBitmap(bitmap, null, new android.graphics.Rect(0, 0, SIDE, SIDE), null);
+                    } finally { pdf.finishPage(sheet); }
+                } finally { bitmap.recycle(); }
+            }
+            pdf.writeTo(out);
+        } finally { pdf.close(); }
+    }
+
     Bitmap cachedImage(Page page) throws IOException {
         if (page.id().equals(room) && (!online && page.revision().equals("0")
                 || online && !page.revision().equals("0")
@@ -184,13 +239,21 @@ final class BoardFiles {
     private Addition addPages(File archive, boolean blank) throws Exception {
         String batch = UUID.randomUUID().toString();
         if (online) {
+            if (archive.length() > 64L * 1024 * 1024) throw new IOException("导入内容超过 64 MiB，请拆分文件");
             HttpUrl url = canvas(room).addPathSegment("pages").addPathSegment(batch)
                     .addQueryParameter("reuseFirst", Boolean.toString(!blank && canReuseFirst())).build();
             Request request = new Request.Builder().url(url).post(RequestBody.create(ZIP, archive)).build();
             // A whole document can take longer to store than a single background.
             OkHttpClient upload = app.httpClient().newBuilder().writeTimeout(2, TimeUnit.MINUTES)
                     .readTimeout(2, TimeUnit.MINUTES).build();
-            try (Response response = upload.newCall(request).execute()) {
+            Response receipt;
+            try {
+                receipt = upload.newCall(request).execute();
+            } catch (IOException interrupted) {
+                // The server commits each batch once even if its first reply is lost.
+                receipt = upload.newCall(request).execute();
+            }
+            try (Response response = receipt) {
                 requireSuccess(response);
                 JSONObject result = new JSONObject(response.body().string());
                 List<Page> pages = parsePages(result.getJSONArray("pages"));
@@ -379,6 +442,8 @@ final class BoardFiles {
     private static void requireSuccess(Response response) throws IOException {
         if (!response.isSuccessful()) {
             response.close();
+            if (response.code() == 413) throw new IOException("文件超过服务器上传上限，请分批导入");
+            if (response.code() == 404) throw new IOException("找不到共享房间或接口，请确认服务器已更新");
             throw new IOException("服务器返回 " + response.code());
         }
     }

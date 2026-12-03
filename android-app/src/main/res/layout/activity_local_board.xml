@@ -18,6 +18,9 @@
         android:paddingStart="20dp"
         android:paddingEnd="12dp">
 
+        <Button android:id="@+id/room_actions" style="?android:attr/borderlessButtonStyle"
+            android:layout_width="wrap_content" android:layout_height="48dp" android:text="房间操作"
+            android:visibility="gone"/>
         <Button
             android:id="@+id/copy_summary"
             style="?android:attr/borderlessButtonStyle"
@@ -71,7 +74,7 @@
                 </LinearLayout>
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                     <Button android:id="@+id/add_file" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="导入文件" />
-                    <Button android:id="@+id/export" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="导出当前页" />
+                    <Button android:id="@+id/export" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="导出文件" />
                 </LinearLayout>
                 <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                     <Button android:id="@+id/rename" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1" android:text="改名" />

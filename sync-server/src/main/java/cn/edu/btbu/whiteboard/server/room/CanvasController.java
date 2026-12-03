@@ -20,9 +20,17 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/rooms/{roomId}/canvas")
 public class CanvasController {
     private final JdbcTemplate jdbc;
+    private final cn.edu.btbu.whiteboard.server.store.BoardStore boards;
 
-    public CanvasController(JdbcTemplate jdbc) {
+    public CanvasController(JdbcTemplate jdbc, cn.edu.btbu.whiteboard.server.store.BoardStore boards) {
         this.jdbc = jdbc;
+        this.boards = boards;
+    }
+
+    @GetMapping(value="/snapshot", produces="application/json")
+    public String snapshot(@PathVariable("roomId") long roomId) {
+        return boards.loadSnapshot(roomId).map(cn.edu.btbu.whiteboard.core.SyncMessageCodec::encodeSnapshot)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
     public record Metadata(String name, long createdAt, long revision) {}
