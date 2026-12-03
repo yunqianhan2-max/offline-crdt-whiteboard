@@ -15,6 +15,7 @@ captures/
 .externalNativeBuild/
 .cxx/
 *.apk
+/dist/*.zip
 output.json
 
 # IntelliJ
