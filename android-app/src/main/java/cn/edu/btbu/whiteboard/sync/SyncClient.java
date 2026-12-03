@@ -266,7 +266,10 @@ public final class SyncClient implements AutoCloseable {
         }
         try {
             String deviceId = repository.deviceId();
-            transport.send(ProtocolCodec.encodeJoin(roomId, deviceId));
+            if (!transport.send(ProtocolCodec.encodeJoin(roomId, deviceId))) {
+                sessionFailed(myEpoch, "JOIN 未发出，稍后重连");
+                return;
+            }
             state = State.SYNCING;
         } catch (ProtocolException e) {
             sessionFailed(myEpoch, "发送 JOIN 失败: " + e.getMessage());
@@ -350,7 +353,8 @@ public final class SyncClient implements AutoCloseable {
             sessionFailed(myEpoch, "ACK 落库失败，待发保留");
             return;
         }
-        cancelAckTimeout();
+        // 收到一条 ACK 不代表队列空了：把仍未发出的待发补一遍，再看要不要撤看门狗。
+        flushOutboxNow(myEpoch);
     }
 
     private void handleReject(String text, int myEpoch) throws ProtocolException {
@@ -422,6 +426,9 @@ public final class SyncClient implements AutoCloseable {
                 }
                 if (updates.isEmpty()) {
                     cancelAckTimeout();
+                } else {
+                    // 队列里还有没确认的，看门狗必须留着，否则剩下的会一直待发
+                    scheduleAckTimeout(epoch);
                 }
             };
             LiveData<List<BoardUpdate>> liveData = repository.observeOutbox(currentRoom);
@@ -445,17 +452,48 @@ public final class SyncClient implements AutoCloseable {
         if (update == null || !isCurrentRoom(update.roomId()) || state != State.READY) {
             return;
         }
-        if (!sentOpIds.add(update.opId())) {
-            return;   // 本会话已发过，等 ACK 或重连
+        if (sentOpIds.contains(update.opId())) {
+            return;   // 本会话已经成功发出，等 ACK 或重连
         }
         try {
-            transport.send(ProtocolCodec.encodeUpdate(update));
+            String text = ProtocolCodec.encodeUpdate(update);
+            if (transport.send(text)) {
+                sentOpIds.add(update.opId());
+            } else {
+                // 通道忙/已断：绝不能标记成“已发”，否则这一笔会一直待发。
+                // 保留在待发里，由 ACK 看门狗触发重连后重发。
+                lastError = "待发操作未发出，等待重试: " + update.opId();
+            }
             scheduleAckTimeout(epoch);
         } catch (ProtocolException e) {
             lastError = "待发操作编码失败（已跳过）: " + update.opId() + " " + e.getMessage();
         } catch (RuntimeException e) {
-            sentOpIds.remove(update.opId());
             sessionFailed(epoch, "发送待发操作失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 立刻把待发队列里尚未发出的操作补发一遍。
+     *
+     * <p>不依赖 LiveData 的再次推送：收到 ACK 后主动扫一次，避免「只确认了第一笔、
+     * 剩下两笔卡在待发」这种漏发（LiveData postValue 会合并中间值）。</p>
+     */
+    private void flushOutboxNow(int myEpoch) {
+        if (!isCurrent(myEpoch) || state != State.READY) {
+            return;
+        }
+        LiveData<List<BoardUpdate>> liveData = outbox;
+        List<BoardUpdate> pending = liveData == null ? null : liveData.getValue();
+        if (pending == null) {
+            return;
+        }
+        for (BoardUpdate update : pending) {
+            sendIfNeeded(update);
+        }
+        if (pending.isEmpty()) {
+            cancelAckTimeout();
+        } else {
+            scheduleAckTimeout(myEpoch);
         }
     }
 

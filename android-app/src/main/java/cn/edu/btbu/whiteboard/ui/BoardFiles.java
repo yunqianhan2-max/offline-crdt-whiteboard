@@ -66,10 +66,6 @@ final class BoardFiles {
 
     String title() { return title(app, room, System.currentTimeMillis()); }
 
-    String savedName() {
-        return prefs.getString("name:" + room, null);
-    }
-
     void rename(String name) throws Exception {
         if (online) {
             RequestBody body = RequestBody.create(MediaType.get("application/json"),

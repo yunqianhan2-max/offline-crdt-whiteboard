@@ -2,7 +2,7 @@ name: offline-crdt-whiteboard
 
 services:
   mysql:
-    image: mysql:8.4
+    image: mysql:8.4@sha256:8c233bad33d520a7aae1c1e619c3a9775f4a1ba2d463d692fada04ec7f40be00
     environment:
       MYSQL_DATABASE: ${WHITEBOARD_DB_NAME:-whiteboard}
       MYSQL_USER: ${WHITEBOARD_DB_USER:-whiteboard}
@@ -20,6 +20,39 @@ services:
       timeout: 5s
       retries: 20
       start_period: 30s
+
+  sync-server:
+    image: offline-crdt-whiteboard-server:${WHITEBOARD_IMAGE_TAG:-local}
+    build: .
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      WHITEBOARD_BIND_ADDRESS: 0.0.0.0
+      WHITEBOARD_PORT: 8080
+      WHITEBOARD_DB_URL: jdbc:mysql://mysql:3306/${WHITEBOARD_DB_NAME:-whiteboard}
+      WHITEBOARD_DB_USER: ${WHITEBOARD_DB_USER:-whiteboard}
+      WHITEBOARD_DB_PASSWORD: ${WHITEBOARD_DB_PASSWORD:?Set WHITEBOARD_DB_PASSWORD}
+    ports:
+      - "${WHITEBOARD_PUBLISH_ADDRESS:-127.0.0.1}:${WHITEBOARD_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+
+  proxy:
+    image: nginx:stable-alpine@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
+    profiles: ["https"]
+    depends_on:
+      sync-server:
+        condition: service_healthy
+    ports:
+      - "${WHITEBOARD_TLS_PUBLISH_ADDRESS:-127.0.0.1}:${WHITEBOARD_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${WHITEBOARD_TLS_DIR:-./deploy/tls}:/etc/nginx/whiteboard-tls:ro
 
 volumes:
   whiteboard-mysql:

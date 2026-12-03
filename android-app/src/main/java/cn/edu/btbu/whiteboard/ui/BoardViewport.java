@@ -58,7 +58,7 @@ public final class BoardViewport extends FrameLayout {
 
     private int baseSide() {
         if (pages.size() == 1 && pages.get(0).revision().equals("0")) {
-            return Math.min(getWidth(), getHeight());
+            return Math.max(getWidth(), getHeight());
         }
         return getWidth();
     }

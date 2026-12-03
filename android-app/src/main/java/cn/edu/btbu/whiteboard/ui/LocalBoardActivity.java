@@ -3,46 +3,36 @@ package cn.edu.btbu.whiteboard.ui;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.graphics.Color;
+import android.os.Bundle;
+import android.view.View;
+import android.widget.*;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
-import android.graphics.Color;
 import android.graphics.pdf.PdfDocument;
 import android.net.Uri;
-import android.os.Bundle;
-import android.view.View;
-import android.widget.AdapterView;
-import android.widget.EditText;
-import android.widget.PopupMenu;
+import android.text.InputFilter;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.*;
 import android.widget.Toast;
 
 import androidx.activity.ComponentActivity;
 import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
 import androidx.activity.SystemBarStyle;
-import androidx.activity.result.ActivityResultLauncher;
-import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
-import androidx.lifecycle.LiveData;
 import androidx.lifecycle.ViewModelProvider;
-
-import java.io.IOException;
-import java.io.OutputStream;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.concurrent.Callable;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.function.Consumer;
 
 import cn.edu.btbu.whiteboard.R;
 import cn.edu.btbu.whiteboard.WhiteboardApp;
-import cn.edu.btbu.whiteboard.data.BoardRepository;
-import cn.edu.btbu.whiteboard.data.model.BoardSnapshot;
 import cn.edu.btbu.whiteboard.data.model.ConnectionState;
 import cn.edu.btbu.whiteboard.data.model.RoomUiState;
 import cn.edu.btbu.whiteboard.databinding.ActivityLocalBoardBinding;
@@ -51,43 +41,45 @@ import cn.edu.btbu.whiteboard.sync.SyncClient;
 import okhttp3.HttpUrl;
 
 public final class LocalBoardActivity extends ComponentActivity {
-    private static final int[] PEN_COLORS = {R.color.ink, R.color.pen_blue, R.color.pen_red};
-    private static final float[] PEN_WIDTHS = {3f, 6f, 12f};
-    private ActivityLocalBoardBinding binding;
-    private LocalBoardModel board;
-    private BoardRepository repository;
+    private int penColor = Color.rgb(16, 28, 44);
+    private float penWidth = 6f;
+    private float eraserDiameter = 36f;
+    private boolean pixel;
     private BoardFiles files;
-    private String roomCode;
-    private boolean online;
+    private LocalBoardModel board;
+    private List<BoardFiles.Page> pages;
+    private String selectedPageId;
+    private BoardFiles.Page displayedBackground;
+    private BoardFiles.Page loadingBackground;
+    private boolean changingPages;
+    private final SharedPreferences.OnSharedPreferenceChangeListener pageObserver = (prefs, key) -> {
+        if (files.pagesKey().equals(key) && !changingPages && !isFinishing() && !isDestroyed()) {
+            updatePages(files.cachedPages(), selectedPageId);
+        }
+    };
     private boolean browsing;
-    private boolean pixelEraser;
-    private boolean fileBusy;
-    private boolean connectionReady;
-    private String exportFormat;
-    private List<BoardFiles.Page> pages = Collections.emptyList();
-    private BoardFiles.Page activePage;
-    private LiveData<BoardSnapshot> observedBoard;
-    private LiveData<RoomUiState> observedRoom;
-    private SharedPreferences.OnSharedPreferenceChangeListener pageListener;
-    private final Map<LocalInkView, LiveData<BoardSnapshot>> previews = new HashMap<>();
-    private final ExecutorService fileWorker = Executors.newSingleThreadExecutor();
-    private final ActivityResultLauncher<String[]> importPicker =
-            registerForActivityResult(new ActivityResultContracts.OpenDocument(), uri -> {
-                if (uri != null) changePages(() -> files.importFile(uri));
+    private final java.util.Map<LocalInkView, Runnable> previewCleanup = new java.util.HashMap<>();
+    private boolean connectedRoom;
+    private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
+    private ScheduledFuture<?> polling;
+    private java.io.File preparedExport;
+    private String exportType = "png";
+    private final ActivityResultLauncher<String[]> picker = registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(), this::openFile);
+    private final ActivityResultLauncher<Intent> destination = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null
+                        && result.getData().getData() != null) copyExport(result.getData().getData());
+                else discardExport();
             });
-    private final ActivityResultLauncher<Intent> exportPicker =
-            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
-                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
-                    exportTo(result.getData().getData());
-                }
-            });
+    private ActivityLocalBoardBinding binding;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        roomCode = getIntent().getStringExtra(RoomActivity.EXTRA_ROOM_CODE);
+        String roomCode = getIntent().getStringExtra(RoomActivity.EXTRA_ROOM_CODE);
         String roomId = getIntent().getStringExtra(RoomActivity.EXTRA_ROOM_ID);
-        online = getIntent().getBooleanExtra(RoomActivity.EXTRA_ONLINE_ROOM, false);
+        boolean online = getIntent().getBooleanExtra(RoomActivity.EXTRA_ONLINE_ROOM, false);
         WhiteboardApp app = WhiteboardApp.from(this);
         if (roomCode == null || roomId == null) {
             finish();
@@ -95,8 +87,8 @@ public final class LocalBoardActivity extends ComponentActivity {
         }
 
         EdgeToEdge.enable(this,
-                SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT),
-                SystemBarStyle.light(Color.TRANSPARENT, getColor(R.color.ink)));
+                SystemBarStyle.dark(Color.TRANSPARENT),
+                SystemBarStyle.dark(Color.TRANSPARENT));
         binding = ActivityLocalBoardBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
@@ -108,65 +100,82 @@ public final class LocalBoardActivity extends ComponentActivity {
         });
         ViewCompat.requestApplyInsets(binding.getRoot());
 
-        binding.boardTitle.setText(getString(R.string.local_board_title, roomCode));
+        files = new BoardFiles(app, roomId, online);
+        connectedRoom = online;
+        pages = files.cachedPages();
+        selectedPageId = pages.get(0).id();
+        if (savedInstanceState != null) {
+            String prepared = savedInstanceState.getString("prepared");
+            if (prepared != null) preparedExport = new java.io.File(getCacheDir(), prepared);
+            exportType = savedInstanceState.getString("format", "png");
+            penColor = savedInstanceState.getInt("color", penColor);
+            penWidth = savedInstanceState.getFloat("width", penWidth);
+            eraserDiameter = savedInstanceState.getFloat("diameter", eraserDiameter);
+            pixel = savedInstanceState.getBoolean("pixel");
+            String savedPage = savedInstanceState.getString("page");
+            if (indexOfPage(savedPage) >= 0) selectedPageId = savedPage;
+        }
+        binding.boardTitle.setText(files.title());
+        binding.roomLabel.setText(getString(R.string.local_board_title, roomCode));
+        binding.rename.setOnClickListener(v -> rename());
+        binding.addFile.setOnClickListener(v -> {
+            if (canChangePages()) picker.launch(new String[]{"image/*", "application/pdf"});
+        });
         binding.backToRooms.setOnClickListener(view -> getOnBackPressedDispatcher().onBackPressed());
         configurePenStyle();
+        browsing = savedInstanceState == null ? !pages.get(indexOfPage(selectedPageId)).revision().equals("0")
+                : savedInstanceState.getBoolean("browsing");
+        binding.tools.setOnClickListener(v -> binding.toolPanel.setVisibility(
+                binding.toolPanel.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE));
+        binding.browse.setOnClickListener(v -> setMode(true, false));
+        binding.draw.setOnClickListener(v -> setMode(false, false));
+        binding.viewport.initialize(binding.inkView, new BoardViewport.Listener() {
+            public void showPreview(BoardFiles.Page page, LocalInkView view) {
+                var repository = online ? app.boardRepository() : app.previewRooms().repository();
+                var snapshots = repository.observeBoard(page.id());
+                snapshots.observe(LocalBoardActivity.this, snapshot -> view.setStrokes(snapshot.visibleStrokes()));
+                Future<?> load = worker.submit(() -> {
+                    try {
+                        Bitmap image = files.loadImage(page);
+                        runOnUiThread(() -> {
+                            if (previewCleanup.containsKey(view)) {
+                                view.setBoardBackground(image);
+                                view.setTag(page);
+                            }
+                        });
+                    } catch (IOException ex) {
+                        android.util.Log.w("BoardFiles", "Could not load page preview", ex);
+                    }
+                });
+                previewCleanup.put(view, () -> {
+                    snapshots.removeObservers(LocalBoardActivity.this);
+                    load.cancel(false);
+                });
+            }
+            public void hidePreview(LocalInkView view) {
+                previewCleanup.remove(view).run();
+            }
+            public void select(int index) {
+                if (canChangePages()) updatePages(pages, pages.get(index).id());
+            }
+        });
+        setMode(browsing, false);
 
-        files = new BoardFiles(app, roomId, online);
-        pages = files.cachedPages();
-        String restoredPage = savedInstanceState == null ? roomId : savedInstanceState.getString("boardPage", roomId);
-        activePage = pages.get(findPage(restoredPage));
-        browsing = savedInstanceState == null ? pages.size() > 1 : savedInstanceState.getBoolean("boardBrowsing");
-        pixelEraser = savedInstanceState != null && savedInstanceState.getBoolean("pixelEraser");
-        exportFormat = savedInstanceState == null ? null : savedInstanceState.getString("exportFormat");
         board = new ViewModelProvider(this).get(LocalBoardModel.class);
         if (online) {
-            repository = app.boardRepository();
-            board.bind(repository, activePage.id(), () -> createSyncClient(app),
+            board.bind(app.boardRepository(), selectedPageId, () -> createSyncClient(app),
                     app::attachNetworkMonitoring);
             binding.connectionStatus.setVisibility(View.VISIBLE);
+            board.observeRoomState().observe(this, this::renderConnection);
         } else {
-            repository = app.previewRooms().repository();
-            board.bind(repository, activePage.id(), null, null);
+            board.bind(app.previewRooms().repository(), selectedPageId, null, null);
         }
-        activePage = pages.get(findPage(board.pageId()));
+        binding.viewport.jumpTo(indexOfPage(selectedPageId));
+        binding.addBlankPage.setOnClickListener(v -> changePages(files::addBlankPage, false));
+        updatePages(pages, selectedPageId);
         binding.copyRoomCode.setOnClickListener(view -> copyToClipboard(
                 "room-code", roomCode, R.string.room_code_copied));
-        binding.copySummary.setOnClickListener(view -> copySummary(board, roomCode, board.pageId()));
-        binding.viewport.initialize(binding.inkView, new BoardViewport.Listener() {
-            @Override
-            public void showPreview(BoardFiles.Page page, LocalInkView view) {
-                LiveData<BoardSnapshot> data = repository.observeBoard(page.id());
-                previews.put(view, data);
-                data.observe(LocalBoardActivity.this, snapshot -> view.setStrokes(snapshot.visibleStrokes()));
-                loadBackground(page, view);
-            }
-
-            @Override
-            public void hidePreview(LocalInkView view) {
-                LiveData<BoardSnapshot> data = previews.remove(view);
-                if (data != null) data.removeObservers(LocalBoardActivity.this);
-            }
-
-            @Override
-            public void select(int index) {
-                selectPage(index, false);
-            }
-        });
-        binding.previousPage.setOnClickListener(view -> selectPage(findPage(activePage.id()) - 1, true));
-        binding.nextPage.setOnClickListener(view -> selectPage(findPage(activePage.id()) + 1, true));
-        binding.draw.setOnClickListener(view -> {
-            browsing = !browsing;
-            binding.inkView.cancelGesture();
-            updateBoardControls(board);
-        });
-        binding.addBlankPage.setOnClickListener(view -> changePages(files::addBlankPage));
-        binding.boardFileActions.setOnClickListener(this::showFileActions);
-        binding.inkView.setEraserStyle(pixelEraser, LocalInkView.ERASER_RADIUS * 2);
-        pageListener = (preferences, key) -> {
-            if (files.pagesKey().equals(key)) updatePages(files.cachedPages(), activePage.id(), false);
-        };
-        files.observePages(pageListener);
+        binding.copySummary.setOnClickListener(view -> copySummary(board, roomCode, roomId));
         OnBackPressedCallback leaveGuard = new OnBackPressedCallback(false) {
             @Override
             public void handleOnBackPressed() {
@@ -185,55 +194,21 @@ public final class LocalBoardActivity extends ComponentActivity {
         getOnBackPressedDispatcher().addCallback(this, leaveGuard);
         board.observeSubmitting().observe(this, busy -> {
             leaveGuard.setEnabled(busy || !board.failedStrokeDrafts().isEmpty());
-            binding.backToRooms.setEnabled(!busy);
             updateBoardControls(board);
         });
-        binding.inkView.setOnStrokeFinished((stroke, done) -> board.addStroke(stroke, done));
-        binding.inkView.setOnEraseFinished(board::eraseStrokes);
+        binding.export.setOnClickListener(view -> {
+            if (!Boolean.TRUE.equals(board.observeSubmitting().getValue())) {
+                selectExport();
+            }
+        });
+        binding.inkView.setOnStrokeFinished(board::addStroke);
+        binding.inkView.setOnEraseFinished(trail -> board.eraseStrokes(trail, eraserDiameter / 2f));
         binding.eraser.setOnCheckedChangeListener((view, enabled) -> {
-            binding.inkView.setEraserEnabled(enabled);
+            setMode(browsing && !enabled, enabled);
             updateBoardControls(board);
         });
         binding.undoStroke.setOnClickListener(view -> board.undoLastStroke());
-        binding.retryFailedStrokes.setOnClickListener(view -> board.retryFailedStrokes());
-        binding.discardFailedStrokes.setOnClickListener(view -> board.discardFailedStrokes());
-        board.observeFailedStrokes().observe(this, drafts -> {
-            leaveGuard.setEnabled(Boolean.TRUE.equals(board.observeSubmitting().getValue()) || !drafts.isEmpty());
-            binding.inkView.setFailedStrokes(drafts);
-            binding.failedStrokeActions.setVisibility(drafts.isEmpty() ? View.GONE : View.VISIBLE);
-            renderSubmission(board);
-        });
-        board.observeSubmission().observe(this, result -> renderSubmission(board));
-        observeActivePage();
-        showPages(true);
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle state) {
-        super.onSaveInstanceState(state);
-        if (activePage == null) return;
-        state.putString("boardPage", activePage.id());
-        state.putBoolean("boardBrowsing", browsing);
-        state.putBoolean("pixelEraser", pixelEraser);
-        state.putString("exportFormat", exportFormat);
-    }
-
-    @Override
-    protected void onDestroy() {
-        if (pageListener != null) files.removePageObserver(pageListener);
-        fileWorker.shutdown();
-        super.onDestroy();
-    }
-
-    private void observeActivePage() {
-        if (observedBoard != null) observedBoard.removeObservers(this);
-        if (observedRoom != null) observedRoom.removeObservers(this);
-        observedBoard = board.observeBoard();
-        observedRoom = board.observeRoomState();
-        binding.inkView.cancelGesture();
-        binding.inkView.setStrokes(Collections.emptyList());
-        binding.strokeCount.setText(online ? R.string.waiting_snapshot : R.string.local_board_loading);
-        observedBoard.observe(this, snapshot -> {
+        board.observeBoard().observe(this, snapshot -> {
             binding.inkView.setStrokes(snapshot.visibleStrokes());
             if (snapshot.initialized()) {
                 binding.strokeCount.setText(getString(
@@ -243,239 +218,31 @@ public final class LocalBoardActivity extends ComponentActivity {
             }
             updateBoardControls(board);
         });
-        connectionReady = false;
-        if (observedRoom != null) observedRoom.observe(this, this::renderConnection);
-    }
-
-    private int findPage(String id) {
-        for (int index = 0; index < pages.size(); index++) {
-            if (pages.get(index).id().equals(id)) return index;
-        }
-        return 0;
-    }
-
-    private void selectPage(int index, boolean jump) {
-        if (index < 0 || index >= pages.size()) return;
-        BoardFiles.Page target = pages.get(index);
-        if (!target.id().equals(board.pageId())) {
-            if (fileBusy || !board.openPage(target.id())) {
-                Toast.makeText(this, R.string.board_finish_drafts, Toast.LENGTH_SHORT).show();
-                return;
-            }
-            activePage = target;
-            observeActivePage();
-        }
-        showPages(jump);
-    }
-
-    private void updatePages(List<BoardFiles.Page> updated, String selected, boolean jump) {
-        if (updated.isEmpty()) return;
-        pages = updated;
-        int index = findPage(selected);
-        if (!pages.get(index).id().equals(board.pageId())) {
-            selectPage(index, jump);
-        } else {
-            activePage = pages.get(index);
-            showPages(jump);
-        }
-    }
-
-    private void showPages(boolean jump) {
-        int index = findPage(activePage.id());
-        binding.viewport.setPages(pages, index);
-        if (jump) binding.viewport.jumpTo(index);
-        binding.pageNumber.setText(getString(R.string.board_page_number, index + 1, pages.size()));
-        String name = files.savedName();
-        binding.boardTitle.setText(name == null
-                ? getString(R.string.local_board_title, roomCode)
-                : getString(R.string.board_named_header, roomCode, name));
-        binding.inkView.setBoardBackground(null);
-        loadBackground(activePage, binding.inkView);
-        updateBoardControls(board);
-    }
-
-    private void loadBackground(BoardFiles.Page page, LocalInkView view) {
-        fileWorker.execute(() -> {
-            try {
-                Bitmap background = files.loadImage(page);
-                runOnUiThread(() -> {
-                    if (isDestroyed()) return;
-                    if (view == binding.inkView ? page.equals(activePage) : binding.viewport.previewOf(page) == view) {
-                        view.setBoardBackground(background);
-                    }
-                });
-            } catch (Exception error) {
-                android.util.Log.w("LocalBoardActivity", "Cannot load page background", error);
-            }
+        binding.retryFailedStrokes.setOnClickListener(view -> board.retryFailedStrokes());
+        binding.discardFailedStrokes.setOnClickListener(view -> board.discardFailedStrokes());
+        board.observeFailedStrokes().observe(this, drafts -> {
+            leaveGuard.setEnabled(Boolean.TRUE.equals(board.observeSubmitting().getValue()) || !drafts.isEmpty());
+            binding.inkView.setFailedStrokes(drafts);
+            binding.failedStrokeActions.setVisibility(drafts.isEmpty() ? View.GONE : View.VISIBLE);
+            renderSubmission(board);
         });
-    }
-
-    private void showFileActions(View anchor) {
-        PopupMenu menu = new PopupMenu(this, anchor);
-        menu.getMenu().add(0, 1, 0, R.string.board_import);
-        menu.getMenu().add(0, 2, 0, R.string.board_export);
-        menu.getMenu().add(0, 3, 0, R.string.board_rename);
-        menu.getMenu().add(0, 4, 0, pixelEraser ? R.string.board_whole_erase : R.string.board_pixel_erase);
-        if (online) menu.getMenu().add(0, 5, 0, R.string.board_refresh);
-        menu.setOnMenuItemClickListener(item -> {
-            switch (item.getItemId()) {
-                case 1 -> importPicker.launch(new String[]{"image/*", "application/pdf"});
-                case 2 -> chooseExport();
-                case 3 -> renameBoard();
-                case 4 -> {
-                    pixelEraser = !pixelEraser;
-                    binding.inkView.cancelGesture();
-                    binding.inkView.setEraserStyle(pixelEraser, LocalInkView.ERASER_RADIUS * 2);
-                    Toast.makeText(this, pixelEraser ? R.string.board_pixel_erase
-                            : R.string.board_whole_erase, Toast.LENGTH_SHORT).show();
-                }
-                case 5 -> refreshPages(true);
-                default -> { return false; }
-            }
-            return true;
-        });
-        menu.show();
-    }
-
-    private void renameBoard() {
-        EditText name = new EditText(this);
-        name.setSingleLine(true);
-        name.setText(files.title());
-        name.setSelectAllOnFocus(true);
-        new AlertDialog.Builder(this).setTitle(R.string.board_rename).setView(name)
-                .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(android.R.string.ok, (dialog, which) -> {
-                    String title = name.getText().toString().trim();
-                    if (title.isEmpty()) return;
-                    runFileAction(() -> {
-                        files.rename(title);
-                        return null;
-                    }, ignored -> showPages(false));
-                }).show();
-    }
-
-    private void changePages(Callable<BoardFiles.Addition> change) {
-        if (Boolean.TRUE.equals(board.observeSubmitting().getValue()) || !board.failedStrokeDrafts().isEmpty()) {
-            Toast.makeText(this, R.string.board_finish_drafts, Toast.LENGTH_SHORT).show();
-            return;
-        }
-        runFileAction(change, added -> updatePages(added.pages(), added.firstPageId(), true));
-    }
-
-    private void refreshPages(boolean notifyFailure) {
-        fileWorker.execute(() -> {
-            try {
-                List<BoardFiles.Page> refreshed = files.refreshPages();
-                runOnUiThread(() -> {
-                    if (!isDestroyed()) updatePages(refreshed, activePage.id(), false);
-                });
-            } catch (Exception error) {
-                android.util.Log.w("LocalBoardActivity", "Cannot refresh board pages", error);
-                if (notifyFailure) runOnUiThread(this::fileFailure);
-            }
-        });
-    }
-
-    private <T> void runFileAction(Callable<T> action, Consumer<T> success) {
-        if (fileBusy) return;
-        binding.inkView.cancelGesture();
-        fileBusy = true;
-        updateBoardControls(board);
-        fileWorker.execute(() -> {
-            try {
-                T result = action.call();
-                runOnUiThread(() -> {
-                    if (isDestroyed()) return;
-                    fileBusy = false;
-                    updateBoardControls(board);
-                    success.accept(result);
-                });
-            } catch (Exception error) {
-                android.util.Log.w("LocalBoardActivity", "Board file operation failed", error);
-                runOnUiThread(() -> {
-                    if (isDestroyed()) return;
-                    fileBusy = false;
-                    updateBoardControls(board);
-                    fileFailure();
-                });
-            }
-        });
-    }
-
-    private void fileFailure() {
-        if (!isDestroyed()) Toast.makeText(this, R.string.board_file_failed, Toast.LENGTH_SHORT).show();
-    }
-
-    private void chooseExport() {
-        String[] formats = {"png", "jpg", "pdf"};
-        String[] types = {"image/png", "image/jpeg", "application/pdf"};
-        new AlertDialog.Builder(this).setTitle(R.string.board_export)
-                .setItems(new String[]{"PNG", "JPG", "PDF"}, (dialog, index) -> {
-                    exportFormat = formats[index];
-                    Intent create = new Intent(Intent.ACTION_CREATE_DOCUMENT)
-                            .addCategory(Intent.CATEGORY_OPENABLE)
-                            .setType(types[index])
-                            .putExtra(Intent.EXTRA_TITLE, roomCode + "-" + (findPage(activePage.id()) + 1)
-                                    + "." + exportFormat);
-                    exportPicker.launch(create);
-                }).show();
-    }
-
-    private void exportTo(Uri uri) {
-        if (uri == null || exportFormat == null || fileBusy) return;
-        String format = exportFormat;
-        Bitmap image = binding.inkView.exportBoard();
-        runFileAction(() -> {
-            try (OutputStream output = getContentResolver().openOutputStream(uri)) {
-                if (output == null) throw new IOException("Cannot open export destination");
-                writeExport(image, format, output);
-            } finally {
-                image.recycle();
-            }
-            return null;
-        }, ignored -> Toast.makeText(this, R.string.board_exported, Toast.LENGTH_SHORT).show());
-    }
-
-    static void writeExport(Bitmap image, String format, OutputStream output) throws IOException {
-        if ("pdf".equals(format)) {
-            PdfDocument document = new PdfDocument();
-            try {
-                PdfDocument.Page page = document.startPage(new PdfDocument.PageInfo.Builder(
-                        image.getWidth(), image.getHeight(), 1).create());
-                try {
-                    page.getCanvas().drawBitmap(image, 0, 0, null);
-                } finally {
-                    document.finishPage(page);
-                }
-                document.writeTo(output);
-            } finally {
-                document.close();
-            }
-            return;
-        }
-        Bitmap.CompressFormat encoding = "jpg".equals(format)
-                ? Bitmap.CompressFormat.JPEG : Bitmap.CompressFormat.PNG;
-        if (!image.compress(encoding, 100, output)) throw new IOException("Cannot write board image");
+        board.observeSubmission().observe(this, result -> renderSubmission(board));
     }
 
     private void renderSubmission(LocalBoardModel board) {
         int draftCount = board.failedStrokeDrafts().size();
         var result = board.observeSubmission().getValue();
-        if (draftCount == 0 && result == null) {
+        String error = result == null || result.isSavedLocally() ? null : result.message();
+        if (draftCount == 0 && error == null) {
             binding.submitStatus.setVisibility(View.GONE);
             return;
         }
-        boolean saved = result != null && result.isSavedLocally();
-        String status;
+        String status = error;
         if (draftCount > 0) {
-            status = result != null && !saved && result.message() != null
-                    ? getString(R.string.failed_strokes_reason, draftCount, result.message())
-                    : getString(R.string.failed_strokes_count, draftCount);
-        } else {
-            status = saved ? getString(R.string.saved_locally) : result.message();
+            status = error == null
+                    ? getString(R.string.failed_strokes_count, draftCount)
+                    : getString(R.string.failed_strokes_reason, draftCount, error);
         }
-        binding.submitStatus.setTextColor(getColor(
-                saved && draftCount == 0 ? R.color.secondary_text : R.color.pen_red));
         binding.submitStatus.setText(status);
         binding.submitStatus.setVisibility(View.VISIBLE);
     }
@@ -537,51 +304,360 @@ public final class LocalBoardActivity extends ComponentActivity {
         };
         binding.connectionStatus.setText(getString(
                 R.string.room_connection_with_pending, getString(label), state.pendingCount()));
-        boolean ready = state.connectionState() == ConnectionState.READY;
-        if (ready && !connectionReady) refreshPages(false);
-        connectionReady = ready;
     }
 
     private void updateBoardControls(LocalBoardModel board) {
         var snapshot = board.observeBoard().getValue();
         boolean busy = Boolean.TRUE.equals(board.observeSubmitting().getValue());
-        boolean initialized = snapshot != null && snapshot.initialized();
+        boolean initialized = !changingPages && snapshot != null && snapshot.initialized();
+        boolean readyToDraw = initialized && pages.get(indexOfPage(selectedPageId)).equals(displayedBackground);
         boolean eraserEnabled = binding.eraser.isChecked();
+        binding.export.setEnabled(readyToDraw);
         binding.eraser.setEnabled(initialized && !board.isEraseInProgress());
         binding.penColor.setEnabled(!eraserEnabled);
         binding.penWidth.setEnabled(!eraserEnabled);
-        binding.inkView.setEnabled(initialized && !fileBusy && !browsing && !board.isEraseInProgress()
+        binding.inkView.setEnabled(readyToDraw && !board.isEraseInProgress()
                 && (!eraserEnabled || !busy));
-        binding.undoStroke.setEnabled(!busy && !fileBusy && initialized && snapshot.strokeCount() > 0);
+        binding.undoStroke.setEnabled(initialized && snapshot.strokeCount() > 0);
         binding.retryFailedStrokes.setEnabled(!busy && initialized);
         binding.discardFailedStrokes.setEnabled(!busy);
-        binding.viewport.setBrowsing(browsing);
-        binding.draw.setText(browsing ? R.string.board_draw : R.string.board_browse);
-        int page = findPage(activePage.id());
-        boolean canChangePage = !fileBusy && !busy && board.failedStrokeDrafts().isEmpty();
-        binding.previousPage.setEnabled(canChangePage && page > 0);
-        binding.nextPage.setEnabled(canChangePage && page < pages.size() - 1);
-        binding.addBlankPage.setEnabled(canChangePage);
-        binding.boardFileActions.setEnabled(!fileBusy);
+    }
+
+    private void setMode(boolean browse, boolean erase) {
+        browsing = browse;
+        binding.viewport.setBrowsing(browse);
+        binding.inkView.setEraserEnabled(erase);
+        binding.eraser.setChecked(erase);
+        binding.tools.setText(browse ? "浏览 ▾" : erase ? "橡皮 ▾" : "画笔 ▾");
+        binding.toolPanel.setVisibility(View.GONE);
     }
 
     private void configurePenStyle() {
-        binding.penWidth.setSelection(1);
-        AdapterView.OnItemSelectedListener selection = new AdapterView.OnItemSelectedListener() {
-            @Override
-            public void onItemSelected(AdapterView<?> parent, View view, int position, long id) {
-                int colorIndex = binding.penColor.getSelectedItemPosition();
-                int widthIndex = binding.penWidth.getSelectedItemPosition();
-                if (colorIndex >= 0 && widthIndex >= 0) {
-                    binding.inkView.setPenStyle(getColor(PEN_COLORS[colorIndex]), PEN_WIDTHS[widthIndex]);
-                }
+        applyTools();
+        binding.penColor.setOnClickListener(v -> {
+            LinearLayout box = panel();
+            TextView sample = new TextView(this);
+            box.addView(sample);
+            int[] rgb = { Color.red(penColor), Color.green(penColor), Color.blue(penColor) };
+            Runnable preview = () -> {
+                int color = Color.rgb(rgb[0], rgb[1], rgb[2]);
+                sample.setText(String.format(Locale.ROOT, "  #%06X", color & 0xffffff));
+                sample.setBackgroundColor(color);
+                sample.setTextColor(Color.luminance(color) > 0.4 ? Color.BLACK : Color.WHITE);
+            };
+            preview.run();
+            String[] labels = {"红", "绿", "蓝"};
+            for (int i = 0; i < rgb.length; i++) {
+                final int channel = i;
+                slider(box, labels[i], 0, 255, rgb[i], value -> {
+                    rgb[channel] = value;
+                    preview.run();
+                });
             }
+            new AlertDialog.Builder(this).setTitle("选择笔色").setView(box)
+                    .setPositiveButton("确定", (d,w) -> {
+                        penColor = Color.rgb(rgb[0], rgb[1], rgb[2]);
+                        applyTools();
+                    }).setNegativeButton("取消", null).show();
+        });
+        binding.penWidth.setOnClickListener(v -> {
+            LinearLayout box = panel();
+            slider(box, "线宽", 1, 100, (int) penWidth, value -> { penWidth = value; applyTools(); });
+            new AlertDialog.Builder(this).setTitle("笔迹粗细").setView(box).setPositiveButton("完成", null).show();
+        });
+        binding.eraserSettings.setOnClickListener(v -> {
+            LinearLayout box = panel();
+            RadioGroup modes = new RadioGroup(this);
+            RadioButton whole = new RadioButton(this), area = new RadioButton(this);
+            whole.setText("笔迹橡皮"); area.setText("像素橡皮");
+            modes.addView(whole); modes.addView(area); box.addView(modes);
+            modes.check(pixel ? area.getId() : whole.getId());
+            modes.setOnCheckedChangeListener((group,id) -> { pixel = id == area.getId(); applyTools(); });
+            slider(box, "橡皮直径", 1, 200, (int) eraserDiameter, value -> { eraserDiameter = value; applyTools(); });
+            new AlertDialog.Builder(this).setTitle("橡皮设置").setView(box)
+                    .setPositiveButton("使用橡皮", (d,w) -> binding.eraser.setChecked(true)).show();
+        });
+    }
 
-            @Override
-            public void onNothingSelected(AdapterView<?> parent) {
+    private void applyTools() {
+        binding.inkView.setPenStyle(penColor, penWidth);
+        binding.inkView.setEraserStyle(pixel, eraserDiameter);
+        binding.penWidth.setText("线宽 " + (int) penWidth);
+    }
+
+    private LinearLayout panel() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad/2, pad, 0);
+        return box;
+    }
+
+    private void slider(LinearLayout box, String label, int min, int max, int initial,
+                        java.util.function.IntConsumer changed) {
+        TextView caption = new TextView(this);
+        caption.setText(label + "  " + initial);
+        box.addView(caption);
+        SeekBar bar = new SeekBar(this);
+        bar.setContentDescription(label);
+        bar.setMax(max - min);
+        bar.setProgress(initial - min);
+        box.addView(bar);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            public void onStartTrackingTouch(SeekBar bar) {}
+            public void onStopTrackingTouch(SeekBar bar) {}
+            public void onProgressChanged(SeekBar bar, int value, boolean user) {
+                caption.setText(label + "  " + (min + value));
+                changed.accept(min + value);
             }
-        };
-        binding.penColor.setOnItemSelectedListener(selection);
-        binding.penWidth.setOnItemSelectedListener(selection);
+        });
+    }
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (preparedExport != null) out.putString("prepared", preparedExport.getName());
+        out.putBoolean("browsing", browsing);
+        out.putString("page", selectedPageId);
+        out.putString("format", exportType);
+        out.putInt("color", penColor);
+        out.putFloat("width", penWidth);
+        out.putFloat("diameter", eraserDiameter);
+        out.putBoolean("pixel", pixel);
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (files == null) return;
+        files.observePages(pageObserver);
+        if (!changingPages) updatePages(files.cachedPages(), selectedPageId);
+        if (connectedRoom) polling = worker.scheduleWithFixedDelay(() -> {
+            try {
+                List<BoardFiles.Page> updated = files.refreshPages();
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    binding.boardTitle.setText(files.title());
+                    if (!changingPages) updatePages(updated, selectedPageId);
+                });
+            } catch (Exception ex) {
+                android.util.Log.d("BoardFiles", "Canvas refresh deferred", ex);
+            }
+        }, 0, 3, TimeUnit.SECONDS);
+    }
+
+    @Override protected void onStop() {
+        if (files != null) files.removePageObserver(pageObserver);
+        if (polling != null) polling.cancel(false);
+        super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        for (Runnable cleanup : previewCleanup.values()) cleanup.run();
+        previewCleanup.clear();
+        worker.shutdown();
+        super.onDestroy();
+    }
+
+    private interface FileAction { void run() throws Exception; }
+    private void work(FileAction action) {
+        worker.execute(() -> {
+            try { action.run(); }
+            catch (Exception ex) { toast("操作失败：" + ex.getLocalizedMessage()); }
+        });
+    }
+
+    private void toast(String text) {
+        runOnUiThread(() -> Toast.makeText(getApplicationContext(), text, Toast.LENGTH_LONG).show());
+    }
+
+    private void rename() {
+        EditText input = new EditText(this);
+        input.setSingleLine();
+        input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
+        input.setText(files.title());
+        input.selectAll();
+        new AlertDialog.Builder(this).setTitle("画布名称").setView(input)
+                .setPositiveButton("保存", (d,w) -> {
+                    String name = input.getText().toString().trim();
+                    if (name.isEmpty()) { toast("请输入画布名称"); return; }
+                    work(() -> {
+                        files.rename(name);
+                        runOnUiThread(() -> binding.boardTitle.setText(files.title()));
+                    });
+                }).setNegativeButton("取消", null).show();
+    }
+
+    private void openFile(Uri uri) {
+        if (uri != null) changePages(() -> files.importFile(uri), true);
+    }
+
+    private boolean canChangePages() {
+        if (changingPages) return false;
+        RoomUiState state = board.observeRoomState().getValue();
+        if (Boolean.TRUE.equals(board.observeSubmitting().getValue()) || state != null
+                && state.connectionState() == ConnectionState.READY && state.pendingCount() > 0) {
+            toast(getString(R.string.wait_for_stroke));
+            return false;
+        }
+        if (!board.failedStrokeDrafts().isEmpty()) {
+            toast(getString(R.string.page_unsaved_strokes));
+            return false;
+        }
+        return true;
+    }
+
+    private int indexOfPage(String id) {
+        for (int i = 0; i < pages.size(); i++) {
+            if (pages.get(i).id().equals(id)) return i;
+        }
+        return -1;
+    }
+
+    private void updatePages(List<BoardFiles.Page> updated, String pageId) {
+        pages = updated;
+        int index = Math.max(indexOfPage(pageId), 0);
+        BoardFiles.Page page = pages.get(index);
+        LocalInkView preview = binding.viewport.previewOf(page);
+        if (!page.id().equals(selectedPageId)) {
+            selectedPageId = page.id();
+            displayedBackground = null;
+            loadingBackground = null;
+            binding.inkView.cancelGesture();
+            binding.inkView.setBoardBackground(null);
+            if (preview != null && page.equals(preview.getTag())) {
+                displayedBackground = page;
+                binding.inkView.setBoardBackground(preview.boardBackground());
+            }
+            board.selectPage(selectedPageId);
+            updateBoardControls(board);
+        }
+        String pageNumber = changingPages ? getString(R.string.adding_board_pages)
+                : getString(R.string.board_page_position, index + 1, pages.size());
+        if (!pageNumber.contentEquals(binding.pageNumber.getText())) binding.pageNumber.setText(pageNumber);
+        binding.viewport.setPages(pages, index);
+        binding.addBlankPage.setEnabled(!changingPages);
+        binding.addFile.setEnabled(!changingPages);
+        if (!page.equals(displayedBackground) && !page.equals(loadingBackground)) loadPageBackground(page);
+    }
+
+    private void loadPageBackground(BoardFiles.Page page) {
+        loadingBackground = page;
+        worker.execute(() -> {
+            Bitmap image = null;
+            boolean loaded = false;
+            try {
+                image = files.loadImage(page);
+                loaded = true;
+            } catch (IOException ex) {
+                android.util.Log.d("BoardFiles", "Page background refresh deferred", ex);
+            } finally {
+                Bitmap result = image;
+                boolean success = loaded;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || loadingBackground != page) {
+                        if (result != null) result.recycle();
+                        return;
+                    }
+                    loadingBackground = null;
+                    if (success) {
+                        displayedBackground = page;
+                        binding.inkView.setBoardBackground(result);
+                        updateBoardControls(board);
+                    }
+                });
+            }
+        });
+    }
+
+    private void changePages(Callable<BoardFiles.Addition> action, boolean browseResult) {
+        if (!canChangePages()) return;
+        changingPages = true;
+        binding.inkView.cancelGesture();
+        updatePages(pages, selectedPageId);
+        updateBoardControls(board);
+        worker.execute(() -> {
+            BoardFiles.Addition addition = null;
+            try {
+                addition = action.call();
+            } catch (Exception ex) {
+                toast("操作失败：" + ex.getLocalizedMessage());
+            } finally {
+                BoardFiles.Addition result = addition;
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    changingPages = false;
+                    updatePages(result == null ? files.cachedPages() : result.pages(),
+                            result == null ? selectedPageId : result.firstPageId());
+                    if (result != null) {
+                        binding.viewport.jumpTo(indexOfPage(selectedPageId));
+                        setMode(browseResult, false);
+                    }
+                    updateBoardControls(board);
+                });
+            }
+        });
+    }
+
+    private void selectExport() {
+        String[] formats = {"PDF", "PNG", "JPG"};
+        String[] mime = {"application/pdf", "image/png", "image/jpeg"};
+        new AlertDialog.Builder(this).setTitle("导出画布").setItems(formats, (d,i) -> {
+            exportType = formats[i].toLowerCase(Locale.ROOT);
+            String name = files.title();
+            if (pages.size() > 1) name += "-" + (indexOfPage(selectedPageId) + 1);
+            Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType(mime[i]).putExtra(Intent.EXTRA_TITLE, name + "." + exportType);
+            Bitmap board = binding.inkView.exportBoard();
+            String format = exportType;
+            binding.export.setEnabled(false);
+            work(() -> {
+                java.io.File target = java.io.File.createTempFile("board-", "." + format, getCacheDir());
+                try (OutputStream out = new java.io.FileOutputStream(target)) {
+                    writeExport(board, format, out);
+                } finally {
+                    runOnUiThread(() -> binding.export.setEnabled(true));
+                }
+                runOnUiThread(() -> {
+                    if (isDestroyed() || isFinishing()) { target.delete(); return; }
+                    preparedExport = target;
+                    destination.launch(intent);
+                });
+            });
+        }).show();
+    }
+
+    static void writeExport(Bitmap board, String format, OutputStream out) throws IOException {
+        if ("pdf".equals(format)) {
+            PdfDocument doc = new PdfDocument();
+            try {
+                PdfDocument.Page page = doc.startPage(new PdfDocument.PageInfo.Builder(1000,1000,1).create());
+                page.getCanvas().drawBitmap(board, null, new android.graphics.Rect(0,0,1000,1000), null);
+                doc.finishPage(page);
+                doc.writeTo(out);
+            } finally { doc.close(); }
+        } else if (!board.compress("png".equals(format) ? Bitmap.CompressFormat.PNG
+                : Bitmap.CompressFormat.JPEG, 95, out)) throw new IOException("图片编码失败");
+    }
+
+    private void discardExport() {
+        if (preparedExport != null) preparedExport.delete();
+        preparedExport = null;
+    }
+
+    private void copyExport(Uri uri) {
+        java.io.File source = preparedExport;
+        preparedExport = null;
+        work(() -> {
+            if (source == null) throw new IOException("请重新导出画布");
+            try (java.io.FileInputStream input = new java.io.FileInputStream(source);
+                 OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
+                if (out == null) throw new IOException("无法打开目标文件");
+                byte[] buffer = new byte[16384];
+                int count;
+                while ((count = input.read(buffer)) != -1) out.write(buffer, 0, count);
+            } finally {
+                source.delete();
+            }
+            toast("画布已导出");
+        });
     }
 }

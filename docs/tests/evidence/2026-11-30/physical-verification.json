@@ -1,0 +1,113 @@
+{
+  "room": {
+    "roomId": "74",
+    "roomCode": "RUFT58"
+  },
+  "captures": {
+    "huaweiUtc": "2026-11-30T06:45:50.828670+00:00",
+    "redmiUtc": "2026-11-30T06:47:01.920286+00:00",
+    "serverUtc": "2026-11-30T06:47:10.430Z"
+  },
+  "deviceModels": {
+    "aaa16e0f-0052-44da-9681-56d3b79a73d8": "ALN-AL10",
+    "b1d1ad75-5f0a-475a-85a2-b3b2aeff677a": "23113RKC6C"
+  },
+  "counts": {
+    "strokes": 35,
+    "tombstones": 29,
+    "visible": 6,
+    "maxSeenCounter": 38,
+    "strokesPerDevice": {
+      "aaa16e0f-0052-44da-9681-56d3b79a73d8": 6,
+      "b1d1ad75-5f0a-475a-85a2-b3b2aeff677a": 29
+    }
+  },
+  "pending": {
+    "huawei": 0,
+    "redmi": 0
+  },
+  "comparison": "protocol fields only: stroke ID, device ID, order counter, ARGB, width, ordered x/y points, tombstones and maximum counter; strokes sorted by ID, tombstones sorted, compact JSON with sorted keys and floating-point width",
+  "sha256": {
+    "huawei": "562e2d9583da9c081fb08475f362c19ad8206bb2685dd0f4818e075fea4a657b",
+    "redmi": "562e2d9583da9c081fb08475f362c19ad8206bb2685dd0f4818e075fea4a657b",
+    "server": "562e2d9583da9c081fb08475f362c19ad8206bb2685dd0f4818e075fea4a657b"
+  },
+  "huaweiWrite": {
+    "opId": "aaa16e0f-0052-44da-9681-56d3b79a73d8:25",
+    "strokeId": "05314f36-0058-4feb-96ee-eef346aa5f09",
+    "presentOnRedmi": true,
+    "laterErased": true
+  },
+  "visibleStrokeIds": [
+    "05e57fbf-b3cd-4761-a537-c13e4b2edd90",
+    "8e8d2f6a-6c13-4ee6-a25c-e355e9e76994",
+    "d4eb0352-08b8-49fc-bf52-70bbedfbdc09",
+    "e2ce10db-f03d-409c-affe-66b705750bec",
+    "f526f8e7-9513-4df6-bfdc-5badf823d037",
+    "f688628a-4b61-470d-8a11-73174d854243"
+  ],
+  "echo": {
+    "device": "HUAWEI Mate 60 Pro+ / ALN-AL10",
+    "at": "2026-11-30 14:41:13 +08:00",
+    "url": "ws://10.101.184.60:18081/ws/board",
+    "sent": {
+      "type": "UPDATE",
+      "roomId": "RUFT58",
+      "note": "中文回显检查"
+    },
+    "received": {
+      "type": "UPDATE",
+      "roomId": "RUFT58",
+      "note": "中文回显检查"
+    },
+    "error": null
+  },
+  "packages": {
+    "huawei": {
+      "name": "cn.edu.btbu.whiteboard",
+      "sha256": "45a3f2ab733bfcbf6ae608322e35f451a3aeaa6161daeed78d688350adf7125e"
+    },
+    "redmi": {
+      "name": "cn.edu.btbu.whiteboard.lantest",
+      "sha256": "169ddac68337610abd5dbea623bb9f6e5d5d1f9ec886e2c98e3a4b055bd8fa03"
+    }
+  },
+  "screenshots": {
+    "redmi-room.png": {
+      "capturedAt": "2026-11-30T06:36:12.733554+00:00",
+      "ui": {
+        "board_title": "房间 RUFT58",
+        "stroke_count": "1 笔",
+        "connection_status": "已连接 · 待发 0 条",
+        "submit_status": "已保存到本机"
+      },
+      "topPixelsRemoved": 100,
+      "originalPngSha256": "044c186117730c60eeba94e82f4182a3f525529dac8e1edea35abbe920251894",
+      "savedPngSha256": "a782033fbeeff557ad9e9e60ba5fd40a1e46fd21b8eaa39a4249f62c80fc064e"
+    },
+    "huawei-write.png": {
+      "capturedAt": "2026-11-30T06:44:38.925867+00:00",
+      "ui": {
+        "board_title": "房间 RUFT58",
+        "stroke_count": "25 笔",
+        "connection_status": "已连接 · 待发 0 条",
+        "submit_status": "已保存到本机"
+      },
+      "topPixelsRemoved": 120,
+      "originalPngSha256": "c711cb1074e71b30d7a1c8d2b44ece20472fb91b72f93c966967a6c105a5fda0",
+      "savedPngSha256": "b6b0c15f7b415b55a1728eb4508b20e3281efd8aba6c4c65eef54e29ecdef03d"
+    },
+    "redmi-final.png": {
+      "capturedAt": "2026-11-30T06:47:04.770241+00:00",
+      "ui": {
+        "board_title": "房间 RUFT58",
+        "stroke_count": "6 笔",
+        "connection_status": "已连接 · 待发 0 条",
+        "submit_status": "已保存到本机"
+      },
+      "topPixelsRemoved": 100,
+      "originalPngSha256": "61a1d87bda3ad0b91f8c99da3de7bb2c8c324c43b501f8016feca3320b8d172e",
+      "savedPngSha256": "0b08b32067a9067b3b7c00f108de46eb719fc74c5d16433fb612670bcb4aa07c"
+    }
+  }
+}

@@ -31,6 +31,22 @@ java -jar sync-server/build/libs/sync-server-0.1.0-SNAPSHOT.jar \
 > 说明：正式 `!dev-echo` profile 下 `/ws/board` 走真实房间处理器（JOIN → SNAPSHOT → UPDATE/ACK），
 > `dev-echo` 只做回显，用于确认「能连上、能收发」。
 
+## 正式服务的模拟器实测（2026-11-30）
+
+雷电模拟器地址为 `172.16.1.4/24`，宿主地址为 `172.16.1.2`。使用正式 profile 和 MySQL 8.0，模拟器内请求 `/healthz` 返回 UP，POST 建房返回 201、房间编号 2 和房间码 3JWA5C。App 另建房间 UD4SUM，显示已连接、待发 0 条。
+
+App 画一笔后显示已保存，MySQL 中有对应笔迹与操作号，房间最大计数为 1。脚本客户端 JOIN 同房，收到一笔的快照，再发送 UPDATE 后收到 ACK，App 也显示新收到的红色笔迹。此前的建房 404 发生在仅提供回显的 dev-echo profile。
+
+当时的本地测试库准备命令如下。将密码占位符替换为本机专用口令。
+
+```sql
+CREATE DATABASE whiteboard CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE USER 'whiteboard'@'%' IDENTIFIED BY '<自定义密码>';
+GRANT ALL PRIVILEGES ON whiteboard.* TO 'whiteboard'@'%';
+```
+
+启动示例为 `WHITEBOARD_DB_PASSWORD='<自定义密码>' java -jar sync-server/build/libs/sync-server-0.1.0-SNAPSHOT.jar`，Flyway 负责建表。Windows 启动和完整配置见仓库 README。
+
 ## 二、两台真机验证（待实测）
 
 ### 前置
@@ -81,3 +97,5 @@ java -jar sync-server/build/libs/sync-server-0.1.0-SNAPSHOT.jar \
 
 本机侧（探活 + 握手 + 回显）已验证通过；两台手机的局域网结果待实测后补入表格，
 再作为张02 的完成依据。
+
+12 月 3 日的 USB 真机复测见[课程验收记录](acceptance.md)。

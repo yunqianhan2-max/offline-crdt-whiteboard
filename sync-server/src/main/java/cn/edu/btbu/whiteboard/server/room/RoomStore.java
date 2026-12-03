@@ -18,14 +18,14 @@ public class RoomStore {
     }
 
     public Room create(String roomCode) {
+        // Phones keep room IDs across server rebuilds. Use a random, JSON-safe
+        // integer above the legacy sequential IDs. RoomService retries key collisions.
         long roomId = nextRoomId();
         jdbc.update("INSERT INTO room (room_id, room_code) VALUES (?, ?)", roomId, roomCode);
         return new Room(roomId, roomCode, 0);
     }
 
     static long nextRoomId() {
-        // Phones keep room IDs across server rebuilds. Use a random, JSON-safe
-        // integer above the legacy sequential IDs for both rooms and canvas pages.
         return IDS.nextLong(1L << 52, 1L << 53);
     }
 

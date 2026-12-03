@@ -1,0 +1,11 @@
+cn.edu.btbu.whiteboard.core.CanonicalFixtureDeviceTest:.
+cn.edu.btbu.whiteboard.data.RoomRecoveryTest:..
+cn.edu.btbu.whiteboard.data.RoomTransactionTest:....
+cn.edu.btbu.whiteboard.sync.EndpointSmokeTest:..
+cn.edu.btbu.whiteboard.ui.BoardScreenTest:...
+cn.edu.btbu.whiteboard.ui.LocalInkViewEraserTest:......
+cn.edu.btbu.whiteboard.ui.LocalRoomPersistenceTest:..
+
+Time: 3.046
+
+OK (20 tests)

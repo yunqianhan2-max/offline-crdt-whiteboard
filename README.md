@@ -55,7 +55,15 @@ Android Studio 的“协作白板”运行配置启动手机 App。联网房间�
 
 工程使用 Gradle 9.5.0、Android Gradle Plugin 9.3.3 和 `compileSdk 35`，本机使用 JDK 25.0.2 构建。主线已包含 Spring Boot 4.0.10 服务、房间 REST、正式 WebSocket 和 MySQL 持久化。进入联网房间后，Android 会先保存快照，再按操作计数发送 Room 中的待发笔迹和擦除操作。服务端提交事务后返回 ACK，手机按房间和原操作号清除待发记录。断线期间仍可编辑已缓存的房间，重连后按原操作号补发。
 
-11 月 30 日，两台 Android 模拟器已验证首笔从发送端落库到对端重绘、断网期间分别编辑，以及重连后的画布与完整状态摘要一致。两台实体手机的局域网验收仍待进行。[首笔同步和复跑命令](docs/tests/online-integration.md) · [并发、离线和重放记录](docs/tests/concurrent-offline.md) · [服务端故障恢复记录](docs/tests/server-recovery.md)
+11 月 30 日，两台 Android 模拟器验证了首笔同步、断网分别编辑及重连后的完整状态摘要。红米和华为在房间 74 的两份本地库与服务器快照也已逐笔核对。[模拟器离线记录](docs/tests/concurrent-offline.md) · [实体手机记录](docs/tests/phone-lan.md)
+
+## 在 USB 真机上运行完整测试
+
+在 Windows 上连接已授权的 Android 手机，从仓库根目录执行 `./test-android-device.ps1`。连接多台时用 `-Serial` 选择，如端口被占用可用 `-Port 18371`。该入口构建 App、测试包及开发回显服务，以 USB 将手机上的本地端口连到该服务，覆盖安装后执行完整 AndroidJUnitRunner。运行结果保存到 `build/device-test.log`，脚本结束时关闭本次回显服务并释放映射。手机如弹出安装确认，请分别确认主应用和测试包。
+
+通过 Android Studio 单独运行网络测试时，用 instrumentation 参数 `baseUrl` 指定手机可达的 **dev-echo** 地址。模拟器默认的 `10.0.2.2` 只在模拟器上访问宿主机。联网房间及 MySQL 的启动方式见上文。
+
+12 月 3 日已在荣耀 HLK-AL00 上通过 20 项设备测试。[课程验收与复现步骤](docs/tests/acceptance.md) · [调研记录](docs/research.md) · [部署手册](docs/deployment.md)
 
 ## 接入画布、手机同步层和服务端
 

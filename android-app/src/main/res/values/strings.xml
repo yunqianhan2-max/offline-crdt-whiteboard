@@ -6,7 +6,7 @@
     <string name="join_online_room">按码加入联网房间</string>
     <string name="cached_rooms">打开已缓存的房间</string>
     <string name="invalid_server_address">服务器地址无效，请检查调试包配置。</string>
-    <string name="local_room_description">本机试写。重开应用后可按房间码恢复房间和笔迹。</string>
+    <string name="local_room_description">本机画布会自动保存。可从列表重开，也可输入房间码。</string>
     <string name="create_local_room">创建本机房间</string>
     <string name="open_local_room">打开本机房间</string>
     <string name="room_code_hint">输入六位房间码</string>
@@ -15,7 +15,14 @@
     <string name="local_board_title">房间 %1$s</string>
     <string name="back_to_rooms">返回房间页</string>
     <string name="wait_for_stroke">正在提交笔迹，请稍候。</string>
-    <string name="saved_locally">已保存到本机</string>
+    <string name="board_pages">画布列表</string>
+    <string name="board_page">第 %1$d 张</string>
+    <string name="board_page_position">%1$d / %2$d</string>
+    <string name="previous_board_page">上一张</string>
+    <string name="next_board_page">下一张</string>
+    <string name="add_blank_board_page">新增空白</string>
+    <string name="adding_board_pages">正在添加…</string>
+    <string name="page_unsaved_strokes">请先重试保存或丢弃本张画布的未保存笔迹。</string>
     <string name="failed_strokes_count">有 %1$d 笔未保存</string>
     <string name="failed_strokes_reason">有 %1$d 笔未保存 · %2$s</string>
     <string name="retry_failed_strokes">重试保存</string>
@@ -33,25 +40,6 @@
     <string name="copy_summary">复制状态摘要</string>
     <string name="room_code_copied">房间码已复制</string>
     <string name="summary_copied">状态摘要已复制</string>
-    <string name="local_library">我的本机画布</string>
-    <string name="local_library_empty">还没有本机画布</string>
-    <string name="board_file_actions">画布工具</string>
-    <string name="board_browse">浏览画布</string>
-    <string name="board_draw">继续书写</string>
-    <string name="board_previous_page">上一页</string>
-    <string name="board_next_page">下一页</string>
-    <string name="board_blank_page">新增空白页</string>
-    <string name="board_page_number">%1$d / %2$d</string>
-    <string name="board_named_header">房间 %1$s · %2$s</string>
-    <string name="board_import">导入图片或 PDF</string>
-    <string name="board_export">导出当前页</string>
-    <string name="board_rename">重命名画布</string>
-    <string name="board_refresh">刷新页面列表</string>
-    <string name="board_pixel_erase">局部擦除</string>
-    <string name="board_whole_erase">整笔擦除</string>
-    <string name="board_file_failed">画布文件操作失败，请重试。</string>
-    <string name="board_exported">当前页已导出</string>
-    <string name="board_finish_drafts">请先保存或丢弃本页未保存的笔迹。</string>
     <string name="online_strokes">%1$d 笔</string>
     <string name="session_strokes">本机试写 · %1$d 笔</string>
     <string name="pen_color">笔色</string>
@@ -60,14 +48,4 @@
     <string name="undo_stroke">撤销上一笔</string>
     <string name="empty_board_hint">在白色画布上拖动即可书写</string>
     <string name="drawing_surface">手写画布</string>
-    <string-array name="pen_colors">
-        <item>墨绿</item>
-        <item>蓝色</item>
-        <item>红色</item>
-    </string-array>
-    <string-array name="pen_widths">
-        <item>细线</item>
-        <item>中线</item>
-        <item>粗线</item>
-    </string-array>
 </resources>

@@ -17,7 +17,7 @@ final class StrokeHitTest {
             return hits;
         }
         for (Stroke stroke : strokes) {
-            if (hitsStroke(stroke.points(), trail, radius + stroke.width() / 2.0)) {
+            if (stroke.color() != LocalInkView.PIXEL_ERASE && hitsStroke(stroke.points(), trail, radius + stroke.width() / 2.0)) {
                 hits.add(stroke.strokeId());
             }
         }

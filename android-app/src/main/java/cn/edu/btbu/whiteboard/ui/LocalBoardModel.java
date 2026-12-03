@@ -6,6 +6,7 @@ import android.os.Looper;
 import androidx.annotation.NonNull;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
+import androidx.lifecycle.Observer;
 import androidx.lifecycle.ViewModel;
 
 import java.util.ArrayList;
@@ -20,6 +21,7 @@ import java.util.function.Supplier;
 
 import cn.edu.btbu.whiteboard.data.BoardRepository;
 import cn.edu.btbu.whiteboard.data.model.BoardSnapshot;
+import cn.edu.btbu.whiteboard.data.model.ConnectionState;
 import cn.edu.btbu.whiteboard.data.model.PendingStroke;
 import cn.edu.btbu.whiteboard.data.model.RoomUiState;
 import cn.edu.btbu.whiteboard.data.model.Stroke;
@@ -29,8 +31,10 @@ import cn.edu.btbu.whiteboard.sync.SyncClient;
 
 public final class LocalBoardModel extends ViewModel {
     private BoardRepository repository;
-    private LiveData<BoardSnapshot> boardSnapshots;
-    private LiveData<RoomUiState> roomState;
+    private final MutableLiveData<BoardSnapshot> boardSnapshots = new MutableLiveData<>();
+    private final MutableLiveData<RoomUiState> roomState = new MutableLiveData<>();
+    private final Observer<BoardSnapshot> boardObserver = boardSnapshots::setValue;
+    private final Observer<RoomUiState> roomObserver = roomState::setValue;
     private SyncClient syncClient;
     private Supplier<SyncClient> syncClientFactory;
     private Function<SyncClient, Runnable> networkMonitoringFactory;
@@ -60,34 +64,43 @@ public final class LocalBoardModel extends ViewModel {
             this.repository = repository;
             this.syncClientFactory = syncClientFactory;
             this.networkMonitoringFactory = networkMonitoringFactory;
-            openPage(roomId);
+            selectPage(roomId);
         }
     }
 
-    String pageId() {
-        return roomId;
-    }
-
-    boolean openPage(String pageId) {
-        if (pageId.equals(roomId)) {
-            return true;
-        }
-        if (pendingSubmissions != 0 || !failedStrokeDrafts().isEmpty()) {
-            return false;
-        }
-        closeSyncClient();
+    void selectPage(String pageId) {
+        if (pageId.equals(roomId)) return;
+        closePage();
         roomId = pageId;
-        if (syncClientFactory == null) {
-            repository.openRoom(pageId);
-        } else {
-            syncClient = syncClientFactory.get();
-            syncClient.open(pageId);
-            detachNetworkMonitoring = networkMonitoringFactory.apply(syncClient);
-            roomState = repository.observeRoom(pageId);
-        }
-        boardSnapshots = repository.observeBoard(pageId);
+        boardSnapshots.setValue(BoardSnapshot.EMPTY);
         submission.setValue(null);
-        return true;
+        if (syncClientFactory == null) {
+            repository.openRoom(roomId);
+        } else {
+            roomState.setValue(new RoomUiState(roomId, ConnectionState.CONNECTING, false, 0, 0, 0, 0, null));
+            syncClient = syncClientFactory.get();
+            syncClient.open(roomId);
+            if (networkMonitoringFactory != null) {
+                detachNetworkMonitoring = networkMonitoringFactory.apply(syncClient);
+            }
+            repository.observeRoom(roomId).observeForever(roomObserver);
+        }
+        repository.observeBoard(roomId).observeForever(boardObserver);
+    }
+
+    private void closePage() {
+        if (roomId == null) return;
+        repository.observeBoard(roomId).removeObserver(boardObserver);
+        if (syncClient != null) {
+            repository.observeRoom(roomId).removeObserver(roomObserver);
+            if (detachNetworkMonitoring != null) {
+                detachNetworkMonitoring.run();
+                detachNetworkMonitoring = null;
+            }
+            syncClient.close();
+            syncClient = null;
+        }
+        repository.closeRoom();
     }
 
     LiveData<BoardSnapshot> observeBoard() {
@@ -120,13 +133,9 @@ public final class LocalBoardModel extends ViewModel {
         return eraseInProgress;
     }
 
-    void addStroke(PendingStroke stroke) {
-        addStroke(stroke, () -> { });
-    }
-
-    void addStroke(PendingStroke stroke, Runnable clearPreview) {
+    void addStroke(PendingStroke stroke, Runnable onSavedOrFailed) {
         beginSubmission();
-        saveStroke(stroke, clearPreview);
+        saveStroke(stroke, onSavedOrFailed);
     }
 
     void retryFailedStrokes() {
@@ -136,7 +145,7 @@ public final class LocalBoardModel extends ViewModel {
         }
         for (PendingStroke stroke : drafts) {
             beginSubmission();
-            saveStroke(stroke, () -> { });
+            saveStroke(stroke, null);
         }
     }
 
@@ -147,7 +156,7 @@ public final class LocalBoardModel extends ViewModel {
         }
     }
 
-    private void saveStroke(PendingStroke stroke, Runnable clearPreview) {
+    private void saveStroke(PendingStroke stroke, Runnable onSavedOrFailed) {
         repository.submitStroke(roomId, stroke, result -> {
             List<PendingStroke> drafts = new ArrayList<>(failedStrokeDrafts());
             if (result.isSavedLocally()) {
@@ -159,7 +168,10 @@ public final class LocalBoardModel extends ViewModel {
                 failedStrokes.setValue(Collections.unmodifiableList(drafts));
             }
             finishSubmission(result);
-            clearPreview.run();
+            // The repository posts saved strokes before delivering the result.
+            if (onSavedOrFailed != null) {
+                onSavedOrFailed.run();
+            }
         });
     }
 
@@ -173,7 +185,7 @@ public final class LocalBoardModel extends ViewModel {
         }
     }
 
-    void eraseStrokes(List<StrokePoint> trail) {
+    void eraseStrokes(List<StrokePoint> trail, float radius) {
         BoardSnapshot snapshot = boardSnapshots.getValue();
         if (pendingSubmissions != 0 || snapshot == null || !snapshot.initialized()
                 || snapshot.strokeCount() == 0 || trail.isEmpty()) {
@@ -182,9 +194,8 @@ public final class LocalBoardModel extends ViewModel {
         eraseInProgress = true;
         beginSubmission();
         eraseWorker.execute(() -> {
-            List<Stroke> ink = new ArrayList<>(snapshot.visibleStrokes());
-            ink.removeIf(stroke -> stroke.color() == LocalInkView.PIXEL_ERASE);
-            Set<String> hits = StrokeHitTest.hitIds(ink, trail, LocalInkView.ERASER_RADIUS);
+            Set<String> hits = StrokeHitTest.hitIds(
+                    snapshot.visibleStrokes(), trail, radius);
             mainExecutor.execute(() -> submitEraseHits(hits));
         });
     }
@@ -225,20 +236,6 @@ public final class LocalBoardModel extends ViewModel {
     protected void onCleared() {
         cleared = true;
         eraseWorker.shutdownNow();
-        closeSyncClient();
-        if (repository != null) {
-            repository.closeRoom();
-        }
-    }
-
-    private void closeSyncClient() {
-        if (detachNetworkMonitoring != null) {
-            detachNetworkMonitoring.run();
-            detachNetworkMonitoring = null;
-        }
-        if (syncClient != null) {
-            syncClient.close();
-            syncClient = null;
-        }
+        closePage();
     }
 }

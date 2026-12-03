@@ -5,6 +5,7 @@ build/
 # Local configuration file (sdk path, etc)
 local.properties
 /.env
+/deploy/tls/
 
 # Log/OS Files
 *.log
@@ -14,6 +15,7 @@ captures/
 .externalNativeBuild/
 .cxx/
 *.apk
+/dist/*.zip
 output.json
 
 # IntelliJ

@@ -17,7 +17,7 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/room_page_title"
-            android:textColor="@color/ink"
+            android:textColor="@color/paper"
             android:textSize="30sp"
             android:textStyle="bold" />
 
@@ -74,6 +74,6 @@
             android:id="@+id/local_library"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="@string/local_library" />
+            android:text="我的本机画布" />
     </LinearLayout>
 </ScrollView>
