@@ -1,0 +1,185 @@
+{
+  "startedAt": "2026-11-30T08:26:37.362Z",
+  "url": "https://47.76.151.230",
+  "method": "Two separate WSS clients on the deployment tester PC",
+  "phonesTested": false,
+  "tls": {
+    "verified": true,
+    "subjectAltName": "IP Address:47.76.151.230",
+    "issuer": {
+      "C": "US",
+      "O": "Let's Encrypt",
+      "CN": "YE2"
+    },
+    "from": "Nov 30 07:24:21 2026 GMT",
+    "until": "Dec  6 23:24:20 2026 GMT",
+    "sha256": "9A:F1:D7:A3:3F:5B:0E:E5:0D:8D:AD:4F:26:C2:6A:65:39:07:B3:EF:32:35:FC:AF:8B:07:6D:DB:7D:32:AB:61",
+    "protocol": "TLSv1.3"
+  },
+  "health": {
+    "status": 200,
+    "body": {
+      "status": "UP"
+    }
+  },
+  "create": {
+    "status": 201,
+    "body": {
+      "roomId": "5364874373212909",
+      "roomCode": "PW5744"
+    }
+  },
+  "lookup": {
+    "status": 200,
+    "body": {
+      "roomId": "5364874373212909",
+      "roomCode": "PW5744"
+    }
+  },
+  "wss": {
+    "joinedClients": 2,
+    "initialVisibleStrokes": 0,
+    "update": {
+      "version": 1,
+      "type": "UPDATE",
+      "roomId": "5364874373212909",
+      "opId": "09db3e46-4586-47c2-8d6d-bc83c979a2fe:1",
+      "deviceId": "09db3e46-4586-47c2-8d6d-bc83c979a2fe",
+      "counter": 1,
+      "delta": {
+        "kind": "ADD",
+        "stroke": {
+          "strokeId": "00027970-725d-45a8-8444-87a7ce8dbf38",
+          "deviceId": "09db3e46-4586-47c2-8d6d-bc83c979a2fe",
+          "orderCounter": 1,
+          "colorArgb": -2937041,
+          "width": 6.5,
+          "points": [
+            [
+              120,
+              180
+            ],
+            [
+              136,
+              192
+            ],
+            [
+              145,
+              210
+            ]
+          ]
+        }
+      }
+    },
+    "ack": {
+      "version": 1,
+      "type": "ACK",
+      "roomId": "5364874373212909",
+      "opId": "09db3e46-4586-47c2-8d6d-bc83c979a2fe:1"
+    },
+    "broadcast": {
+      "version": 1,
+      "type": "UPDATE",
+      "roomId": "5364874373212909",
+      "opId": "09db3e46-4586-47c2-8d6d-bc83c979a2fe:1",
+      "deviceId": "09db3e46-4586-47c2-8d6d-bc83c979a2fe",
+      "counter": 1,
+      "delta": {
+        "kind": "ADD",
+        "stroke": {
+          "strokeId": "00027970-725d-45a8-8444-87a7ce8dbf38",
+          "deviceId": "09db3e46-4586-47c2-8d6d-bc83c979a2fe",
+          "orderCounter": 1,
+          "colorArgb": -2937041,
+          "width": 6.5,
+          "points": [
+            [
+              120,
+              180
+            ],
+            [
+              136,
+              192
+            ],
+            [
+              145,
+              210
+            ]
+          ]
+        }
+      }
+    },
+    "repeatedAckMatched": true,
+    "reconnectSnapshot": {
+      "version": 1,
+      "type": "SNAPSHOT",
+      "roomId": "5364874373212909",
+      "state": {
+        "strokes": [
+          {
+            "strokeId": "00027970-725d-45a8-8444-87a7ce8dbf38",
+            "deviceId": "09db3e46-4586-47c2-8d6d-bc83c979a2fe",
+            "orderCounter": 1,
+            "colorArgb": -2937041,
+            "width": 6.5,
+            "points": [
+              [
+                120,
+                180
+              ],
+              [
+                136,
+                192
+              ],
+              [
+                145,
+                210
+              ]
+            ]
+          }
+        ],
+        "tombstones": [],
+        "maxSeenCounter": 1
+      }
+    }
+  },
+  "finishedAt": "2026-11-30T08:26:40.329Z",
+  "deployment": {
+    "location": "Alibaba Cloud Simple Application Server, Hong Kong",
+    "os": "Ubuntu 24.04",
+    "backendCode": "53dfef5",
+    "deploymentBase": "c4d641ac7d527497d0e0a789bf65550e37832255",
+    "mergedInputTree": "bc42b0a9b3259aba99ab15b71824cbb5663aac35",
+    "uploadedArchiveSHA256": "b8caa065100eafcab58e65b0c08086e21958d54a73b8b2fb9539500dd6d6ecdc",
+    "serverImage": "sha256:cacf87c7da4f389b5c3bd64cebe56ea952c5816d6cf77cbeaf9841214954423b",
+    "compose": "2.40.3+ds1-0ubuntu1~24.04.1",
+    "mysql": "8.4.13",
+    "nginx": "1.30.8",
+    "flyway": {
+      "version": "1",
+      "success": true
+    },
+    "certbot": "5.10.0",
+    "renewalTimer": {
+      "unit": "whiteboard-cert-renew.timer",
+      "state": "active",
+      "observedNextRun": "2026-12-01T03:26:29+08:00"
+    },
+    "localHealthPassedAt": "2026-11-30T16:26:22+08:00"
+  },
+  "android": {
+    "commit": "e2d0f368b81da3cdb052c58d0148df2664bb16f0",
+    "applicationId": "cn.edu.btbu.whiteboard.publictest",
+    "label": "白板公网联调",
+    "baseURL": "https://47.76.151.230",
+    "sha256": "059967c39f311b499ddfe62678c429a92ad5bbfb3977698017e164ba7368d731",
+    "apkSizeBytes": 3220932,
+    "signatureSchemeVerified": "v2",
+    "unitTests": {
+      "tests": 78,
+      "failures": 0,
+      "errors": 0,
+      "skipped": 0
+    }
+  }
+}
