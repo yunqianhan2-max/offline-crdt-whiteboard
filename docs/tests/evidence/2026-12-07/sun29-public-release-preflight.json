@@ -1,0 +1,62 @@
+{
+  "task": "孙29",
+  "verification": "正式 APK 和现网只读兼容性检查",
+  "apk": {
+    "filename": "whiteboard-1.0.0.apk",
+    "wechatAttachment": "whiteboard-1.0.0.apk.1",
+    "version": "1.0.0",
+    "applicationId": "cn.edu.btbu.whiteboard",
+    "sha256": "9ffce73aaf13d79b1823852b1c5a9f4d4282d35437ad8a88052f24803e9bd91a",
+    "checksumMatches": true,
+    "signature": "APK Signature Scheme v2",
+    "signer": "CN=Offline Whiteboard Release",
+    "signerCertificateSha256": "8bc6a1f4baa162a77b1401bb5d609ca5aa95dd53c176e4a43b9496d439061b4b",
+    "revision": "6eae6e6d38dfa01d136789416beadedb85206224",
+    "retryFixCommit": "db97a97e57027f2b804bab53523a2cd3c169284e",
+    "retryFixIsAncestor": true
+  },
+  "serverBundle": {
+    "filename": "whiteboard-collab-server(1).tar.gz",
+    "sha256": "d7a3f38b430da88c4045c29fc5b1cf7481e7bc79e9d51d37704b348e72e97fa1",
+    "jarSha256": "53663c1e25c0dcdcb0b9ef5f052d596ec2f2c8031b8af1813d829d6201dd135b",
+    "embeddedManifestChecksumsMatch": true,
+    "applicationClassFileMajorVersion": 61,
+    "migrationVersions": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "v1SqlMatchesIgnoringLineEndings": true
+  },
+  "publicReadOnly": {
+    "verifiedAt": "2026-12-07T07:13:19.547Z",
+    "baseUrl": "https://47.76.151.230",
+    "roomCode": "CQ9B48",
+    "roomId": "6429728430169293",
+    "certificate": {
+      "issuer": "Let's Encrypt",
+      "validFrom": "Dec  3 18:26:21 2026 GMT",
+      "validTo": "Dec 10 10:26:20 2026 GMT",
+      "fingerprint256": "B2:E6:19:DB:CF:90:AD:14:B1:13:27:82:07:6C:D9:43:E4:E2:59:02:ED:0C:B8:61:10:FF:8B:19:41:BB:7F:A7"
+    },
+    "health": 200,
+    "roomLookup": 200,
+    "canvasMetadata": 200,
+    "canvasPages": 200,
+    "pageCount": 1,
+    "roomVisits": 200,
+    "visitCount": 0,
+    "canvasSnapshot": 200,
+    "webSocket": {
+      "joined": true,
+      "message": "SNAPSHOT",
+      "messageVersion": 1,
+      "strokes": 19,
+      "tombstones": 0,
+      "snapshotSHA256": "6d00ce7dfdaa31df3b7debc1423468d3bc4f2239340aeaf5d4de796b4816858e",
+      "matchesHttpSnapshot": true
+    }
+  },
+  "pending": "最终 APK 双真机建房、笔迹同步、断线补发与归档。线上镜像、JAR SHA-256 和 Flyway 完整历史待最终归档。"
+}
