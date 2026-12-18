@@ -637,6 +637,7 @@ public final class RoomBoardRepository implements BoardRepository {
         List<BoardUpdate> outbox = new ArrayList<>();
         List<FailedDraftEntity> draftEntities;
         Set<String> tombstones;
+        String localDeviceId;
         long maxSeenCounter;
         try {
             room = dao.findRoom(roomId);
@@ -645,6 +646,7 @@ public final class RoomBoardRepository implements BoardRepository {
             draftEntities = dao.failedDrafts(roomId);
             tombstones = tombstoneIds(roomId);
             DeviceMetaEntity meta = dao.anyDeviceMeta();
+            localDeviceId = meta == null ? null : meta.deviceId;
             maxSeenCounter = meta == null ? 0L : meta.maxSeenCounter;
         } catch (RuntimeException e) {
             lastErrorMessage = "读取本地库失败：" + e.getMessage();
@@ -688,7 +690,7 @@ public final class RoomBoardRepository implements BoardRepository {
 
         MutableLiveData<BoardSnapshot> boardData = boards.get(roomId);
         if (boardData != null) {
-            boardData.postValue(new BoardSnapshot(roomId, revision, initialized, visible));
+            boardData.postValue(new BoardSnapshot(roomId, revision, initialized, visible, localDeviceId));
         }
         MutableLiveData<RoomUiState> roomData = roomStates.get(roomId);
         if (roomData != null) {

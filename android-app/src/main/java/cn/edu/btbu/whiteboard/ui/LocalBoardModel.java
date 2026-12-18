@@ -24,7 +24,6 @@ import cn.edu.btbu.whiteboard.data.model.BoardSnapshot;
 import cn.edu.btbu.whiteboard.data.model.ConnectionState;
 import cn.edu.btbu.whiteboard.data.model.PendingStroke;
 import cn.edu.btbu.whiteboard.data.model.RoomUiState;
-import cn.edu.btbu.whiteboard.data.model.Stroke;
 import cn.edu.btbu.whiteboard.data.model.StrokePoint;
 import cn.edu.btbu.whiteboard.data.model.SubmitResult;
 import cn.edu.btbu.whiteboard.sync.SyncClient;
@@ -177,11 +176,11 @@ public final class LocalBoardModel extends ViewModel {
 
     void undoLastStroke() {
         BoardSnapshot snapshot = observeBoard().getValue();
-        if (pendingSubmissions == 0 && snapshot != null && snapshot.strokeCount() > 0) {
-            List<Stroke> visible = snapshot.visibleStrokes();
-            String lastId = visible.get(visible.size() - 1).strokeId();
+        if (pendingSubmissions == 0 && snapshot != null && snapshot.initialized()
+                && snapshot.lastOwnStrokeId() != null) {
             beginSubmission();
-            repository.submitErase(roomId, Collections.singleton(lastId), this::finishSubmission);
+            repository.submitErase(snapshot.roomId(), Collections.singleton(snapshot.lastOwnStrokeId()),
+                    this::finishSubmission);
         }
     }
 

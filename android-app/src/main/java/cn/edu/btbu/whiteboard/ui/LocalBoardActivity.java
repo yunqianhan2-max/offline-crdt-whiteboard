@@ -129,6 +129,10 @@ public final class LocalBoardActivity extends ComponentActivity {
         binding.roomActions.setVisibility(online ? View.VISIBLE : View.GONE);
         binding.roomActions.setOnClickListener(v -> {
             PopupMenu menu = new PopupMenu(this, v);
+            menu.getMenu().add("分享房间码").setOnMenuItemClickListener(item -> {
+                RoomActivity.shareRoom(this, roomCode);
+                return true;
+            });
             menu.getMenu().add("添加共享空白页").setOnMenuItemClickListener(item -> binding.addBlankPage.performClick());
             menu.getMenu().add("修改房间名称").setOnMenuItemClickListener(item -> binding.rename.performClick());
             menu.getMenu().add("导入图片或 PDF").setOnMenuItemClickListener(item -> binding.addFile.performClick());
@@ -339,7 +343,7 @@ public final class LocalBoardActivity extends ComponentActivity {
         binding.penWidth.setEnabled(!eraserEnabled);
         binding.inkView.setEnabled(readyToDraw && !board.isEraseInProgress()
                 && (!eraserEnabled || !busy));
-        binding.undoStroke.setEnabled(initialized && snapshot.strokeCount() > 0);
+        binding.undoStroke.setEnabled(initialized && !busy && snapshot.lastOwnStrokeId() != null);
         binding.retryFailedStrokes.setEnabled(!busy && initialized);
         binding.discardFailedStrokes.setEnabled(!busy);
     }

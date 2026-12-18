@@ -18,7 +18,7 @@ public final class MergeEngine {
     }
 
     public static BoardState apply(BoardState local, InkDelta delta) {
-        requireSameRoom(local, delta.getRoomId());
+        requireSameRoom(local.getRoomId(), delta.getRoomId());
         Collection<InkStroke> additions = delta.getKind() == InkDelta.Kind.ADD
                 ? Collections.singletonList(delta.getStroke())
                 : Collections.<InkStroke>emptyList();
@@ -26,13 +26,57 @@ public final class MergeEngine {
     }
 
     public static BoardState merge(BoardState local, BoardState incoming) {
-        requireSameRoom(local, incoming.getRoomId());
+        requireSameRoom(local.getRoomId(), incoming.getRoomId());
         return union(local, incoming.getStrokes().values(), incoming.getTombstones(),
                 incoming.getMaxSeenCounter());
     }
 
-    private static void requireSameRoom(BoardState local, String incomingRoom) {
-        if (!local.getRoomId().equals(incomingRoom)) {
+    public static ObjectBoardState apply(ObjectBoardState local, ObjectDelta delta) {
+        return applyObjects(local, Collections.singletonList(delta));
+    }
+
+    public static ObjectBoardState applyObjects(ObjectBoardState local, Collection<ObjectDelta> deltas) {
+        if (deltas.isEmpty()) return local;
+        Map<String, BoardObject> objects = new HashMap<>(local.getObjects());
+        Set<String> tombstones = new HashSet<>(local.getTombstones());
+        long counter = local.getMaxSeenCounter();
+        for (ObjectDelta delta : deltas) {
+            requireSameRoom(local.getRoomId(), delta.getRoomId());
+            String id = delta.getObjectId();
+            counter = Math.max(counter, delta.getVersion().getCounter());
+            if (delta.getKind() == ObjectDelta.Kind.DELETE_OBJECT) {
+                tombstones.add(id);
+                objects.remove(id);
+            } else if (!tombstones.contains(id)) {
+                objects.merge(id, BoardObject.fromDelta(delta), BoardObject::merge);
+            }
+        }
+        return new ObjectBoardState(local.getRoomId(), objects, tombstones, counter);
+    }
+
+    public static ObjectBoardState merge(ObjectBoardState local, ObjectBoardState incoming) {
+        requireSameRoom(local.getRoomId(), incoming.getRoomId());
+        return unionObjects(local, incoming.getObjects(), incoming.getTombstones(),
+                incoming.getMaxSeenCounter());
+    }
+
+    private static ObjectBoardState unionObjects(ObjectBoardState local, Map<String, BoardObject> changes,
+                                                Set<String> deletions, long incomingCounter) {
+        Set<String> tombstones = new HashSet<>(local.getTombstones());
+        tombstones.addAll(deletions);
+        Map<String, BoardObject> objects = new HashMap<>(local.getObjects());
+        deletions.forEach(objects::remove);
+        changes.forEach((id, object) -> {
+            if (!tombstones.contains(id)) {
+                objects.merge(id, object, BoardObject::merge);
+            }
+        });
+        return new ObjectBoardState(local.getRoomId(), objects, tombstones,
+                Math.max(local.getMaxSeenCounter(), incomingCounter));
+    }
+
+    private static void requireSameRoom(String localRoom, String incomingRoom) {
+        if (!localRoom.equals(incomingRoom)) {
             throw new IllegalArgumentException("Cannot merge data from another room");
         }
     }

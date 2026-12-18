@@ -9,7 +9,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.TreeMap;
 
-/** 房间完整状态的 v1 规范化 JSON 和小写 SHA-256。详见 docs/protocol.md。 */
+/** 房间完整状态的 v1 规范化 JSON 和小写 SHA-256。 */
 public final class CanonicalCodec {
     private CanonicalCodec() {}
 

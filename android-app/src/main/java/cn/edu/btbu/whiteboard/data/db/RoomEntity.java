@@ -5,12 +5,6 @@ import androidx.room.ColumnInfo;
 import androidx.room.Entity;
 import androidx.room.PrimaryKey;
 
-/**
- * 张04 · room 表：房间 ID、房间码、是否已初始化、最近打开时间。
- *
- * <p>{@code initialized} 的含义（方案 p2、p6）：<b>首次 SNAPSHOT 成功落库后才置 true</b>，
- * 只有 true 的房间才允许离线打开。离线房间列表就是按这一列筛的。</p>
- */
 @Entity(tableName = RoomEntity.TABLE)
 public class RoomEntity {
 

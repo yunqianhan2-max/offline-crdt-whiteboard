@@ -188,9 +188,14 @@ public final class LocalInkView extends View {
     }
 
     Bitmap exportBoard() {
-        Bitmap image = Bitmap.createBitmap(1000, 1000, Bitmap.Config.ARGB_8888);
+        return renderBoard(1000);
+    }
+
+    Bitmap renderBoard(int side) {
+        Bitmap image = Bitmap.createBitmap(side, side, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(image);
         canvas.drawColor(paperColor);
+        canvas.scale(side / 1000f, side / 1000f);
         drawContent(canvas, false);
         return image;
     }

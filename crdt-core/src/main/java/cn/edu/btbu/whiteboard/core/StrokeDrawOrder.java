@@ -4,7 +4,7 @@ import java.util.Comparator;
 import java.util.function.Function;
 import java.util.function.ToLongFunction;
 
-/** 顺序从画布底层到顶层。标识符已校验为小写 UUID，按字符序比较。 */
+/** 顺序从画布底层到顶层。标识符校验为小写 UUID，按字符序比较。 */
 public enum StrokeDrawOrder implements Comparator<InkStroke> {
     INSTANCE;
 

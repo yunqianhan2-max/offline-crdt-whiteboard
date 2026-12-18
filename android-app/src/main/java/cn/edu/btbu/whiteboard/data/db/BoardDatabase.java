@@ -6,6 +6,8 @@ import androidx.annotation.NonNull;
 import androidx.room.Database;
 import androidx.room.Room;
 import androidx.room.RoomDatabase;
+import androidx.room.migration.Migration;
+import androidx.sqlite.db.SupportSQLiteDatabase;
 
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -30,9 +32,11 @@ import java.util.concurrent.Executors;
                 StrokeTombstoneEntity.class,
                 OutboxEntity.class,
                 DeviceMetaEntity.class,
-                FailedDraftEntity.class
+                FailedDraftEntity.class,
+                FreeBoardEntity.class,
+                ObjectOperationEntity.class
         },
-        version = 1,
+        version = 2,
         exportSchema = true)
 public abstract class BoardDatabase extends RoomDatabase {
 
@@ -46,19 +50,33 @@ public abstract class BoardDatabase extends RoomDatabase {
     });
 
     public abstract BoardDao boardDao();
+    public abstract FreeBoardDao freeBoardDao();
+
+    public static final Migration MIGRATION_1_2 = new Migration(1, 2) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS `free_board` (`board_id` TEXT NOT NULL, "
+                    + "`title` TEXT NOT NULL, `last_opened_at` INTEGER NOT NULL, "
+                    + "`favorite` INTEGER NOT NULL, PRIMARY KEY(`board_id`))");
+            db.execSQL("CREATE TABLE IF NOT EXISTS `object_operation` (`board_id` TEXT NOT NULL, "
+                    + "`counter` INTEGER NOT NULL, `device_id` TEXT NOT NULL, `payload` TEXT NOT NULL, "
+                    + "PRIMARY KEY(`board_id`, `counter`, `device_id`), "
+                    + "FOREIGN KEY(`board_id`) REFERENCES `free_board`(`board_id`) ON UPDATE NO ACTION ON DELETE CASCADE)");
+        }
+    };
 
     private static volatile BoardDatabase instance;
+
+    public static BoardDatabase open(@NonNull Context context, String name) {
+        return Room.databaseBuilder(context.getApplicationContext(), BoardDatabase.class, name)
+                .addMigrations(MIGRATION_1_2)
+                .build();
+    }
 
     public static BoardDatabase getInstance(@NonNull Context context) {
         if (instance == null) {
             synchronized (BoardDatabase.class) {
                 if (instance == null) {
-                    instance = Room.databaseBuilder(
-                                    context.getApplicationContext(),
-                                    BoardDatabase.class,
-                                    DB_NAME)
-                            // 先不写 migration：库结构首次定版，改动时必须补正式迁移脚本。
-                            .build();
+                    instance = open(context, DB_NAME);
                 }
             }
         }

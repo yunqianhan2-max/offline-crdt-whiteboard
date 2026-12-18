@@ -4,8 +4,6 @@ import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 
-import androidx.room.Room;
-
 import cn.edu.btbu.whiteboard.data.BoardRepository;
 import cn.edu.btbu.whiteboard.data.CanonicalUpdateHasher;
 import cn.edu.btbu.whiteboard.data.RoomBoardRepository;
@@ -19,8 +17,7 @@ public final class PreviewRooms {
     private final BoardRepository repository;
 
     public PreviewRooms(Context context) {
-        BoardDatabase database = Room.databaseBuilder(context.getApplicationContext(),
-                BoardDatabase.class, LOCAL_DB_NAME).build();
+        BoardDatabase database = BoardDatabase.open(context, LOCAL_DB_NAME);
         localRooms = new LocalRoomStore(database);
         Handler main = new Handler(Looper.getMainLooper());
         repository = new RoomBoardRepository(database.boardDao(), database::runInTransaction,

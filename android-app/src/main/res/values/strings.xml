@@ -47,7 +47,7 @@
     <string name="pen_color">笔色</string>
     <string name="pen_width">线宽</string>
     <string name="eraser">橡皮擦</string>
-    <string name="undo_stroke">撤销上一笔</string>
+    <string name="undo_stroke">撤销我的上一笔</string>
     <string name="empty_board_hint">在白色画布上拖动即可书写</string>
     <string name="drawing_surface">手写画布</string>
 </resources>

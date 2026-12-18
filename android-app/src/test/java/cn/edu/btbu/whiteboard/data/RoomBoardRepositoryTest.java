@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 import androidx.arch.core.executor.ArchTaskExecutor;
@@ -97,8 +98,9 @@ public class RoomBoardRepositoryTest {
         assertEquals(SubmitResult.Status.SAVED_LOCALLY, result.status());
         String opId = result.opIds().get(0);
         assertTrue("opId 必须是 deviceId:counter 形式", opId.contains(":"));
-        String strokeId = repository.observeBoard(ROOM).getValue()
-                .visibleStrokes().get(0).strokeId();
+        var board = repository.observeBoard(ROOM).getValue();
+        String strokeId = board.visibleStrokes().get(0).strokeId();
+        assertEquals(strokeId, board.lastOwnStrokeId());
         assertNotEquals("strokeId 必须独立于 opId（协议要求每笔单独 UUID）", opId, strokeId);
         assertTrue("strokeId 必须是校验通过的小写 UUID",
                 strokeId.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"));
@@ -134,6 +136,21 @@ public class RoomBoardRepositoryTest {
         assertEquals(AckResult.DUPLICATE, repository.handleAck(new AckMessage(ROOM, opId)));
         assertEquals("重复 ACK 不能再插一笔", 1, dao.strokeCount(ROOM));
         assertTrue(repository.observeRoom(ROOM).getValue().isFullySynced());
+    }
+
+    @Test
+    public void reopeningFindsOwnConfirmedStrokeAndPendingEraseHidesIt() {
+        openInitializedRoom();
+        SubmitResult submitted = submit(PendingStroke.dotOf(5f, 5f));
+        String opId = submitted.opIds().get(0);
+        String ownId = strokeIdFor(opId);
+        assertEquals(AckResult.CONFIRMED, repository.handleAck(new AckMessage(ROOM, opId)));
+        repository.closeRoom();
+        repository.openRoom(ROOM);
+
+        assertEquals(ownId, repository.observeBoard(ROOM).getValue().lastOwnStrokeId());
+        assertTrue(submitErase(Collections.singletonList(ownId)).isSavedLocally());
+        assertNull(repository.observeBoard(ROOM).getValue().lastOwnStrokeId());
     }
 
     @Test

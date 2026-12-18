@@ -119,6 +119,36 @@ public class LocalBoardModelRetryTest {
     }
 
     @Test
+    public void undoRemovesOnlyOwnVisibleStrokesEvenWhenRemoteStrokeIsNewer() throws Exception {
+        PendingStroke first = PendingStroke.dotOf(80, 120);
+        PendingStroke second = PendingStroke.dotOf(200, 250);
+        board.addStroke(first, null);
+        deliverNextResult();
+        board.addStroke(second, null);
+        deliverNextResult();
+
+        Stroke remote = new Stroke("00000000-0000-4000-8000-000000000008", "other-device",
+                8L, Stroke.DEFAULT_COLOR, Stroke.DEFAULT_WIDTH, first.points());
+        repository.applySnapshot(new RoomSnapshot(ROOM, 1, Collections.singletonList(remote),
+                Collections.emptySet(), remote.counter(), 0));
+        assertEquals(3, board.observeBoard().getValue().strokeCount());
+
+        board.undoLastStroke();
+        deliverNextResult();
+        assertEquals(2, board.observeBoard().getValue().strokeCount());
+        assertEquals(first.points(), board.observeBoard().getValue().visibleStrokes().get(0).points());
+
+        board.undoLastStroke();
+        deliverNextResult();
+        assertEquals(Collections.singletonList(remote), board.observeBoard().getValue().visibleStrokes());
+        assertNull(board.observeBoard().getValue().lastOwnStrokeId());
+
+        board.undoLastStroke();
+        assertNull(callbacks.poll(100, TimeUnit.MILLISECONDS));
+        assertFalse(board.observeSubmitting().getValue());
+    }
+
+    @Test
     public void retryFailureKeepsOnePreviewAndDiscardLeavesTheSavedStroke() throws Exception {
         PendingStroke first = PendingStroke.dotOf(80, 120);
         PendingStroke second = PendingStroke.dotOf(200, 250);

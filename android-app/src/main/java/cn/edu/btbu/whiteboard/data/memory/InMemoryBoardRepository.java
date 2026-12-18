@@ -549,7 +549,7 @@ public final class InMemoryBoardRepository implements BoardRepository {
             }
         }
         visible.sort(Stroke.drawingOrder());
-        return new BoardSnapshot(state.roomId, state.revision, state.initialized, visible);
+        return new BoardSnapshot(state.roomId, state.revision, state.initialized, visible, deviceId);
     }
 
     private RoomUiState buildUiState(RoomState state) {

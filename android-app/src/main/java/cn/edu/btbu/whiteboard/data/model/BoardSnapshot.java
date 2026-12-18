@@ -28,13 +28,32 @@ public final class BoardSnapshot {
     private final long revision;
     private final boolean initialized;
     private final List<Stroke> visibleStrokes;
+    private final String lastOwnStrokeId;
 
     public BoardSnapshot(String roomId, long revision, boolean initialized, List<Stroke> visibleStrokes) {
+        this(roomId, revision, initialized, visibleStrokes, null);
+    }
+
+    public BoardSnapshot(String roomId, long revision, boolean initialized, List<Stroke> visibleStrokes,
+                         String localDeviceId) {
         this.roomId = roomId;
         this.revision = revision;
         this.initialized = initialized;
         this.visibleStrokes = Collections.unmodifiableList(new ArrayList<>(
                 visibleStrokes == null ? Collections.emptyList() : visibleStrokes));
+        this.lastOwnStrokeId = findLastOwnStroke(localDeviceId);
+    }
+
+    private String findLastOwnStroke(String localDeviceId) {
+        if (localDeviceId != null) {
+            for (int i = visibleStrokes.size() - 1; i >= 0; i--) {
+                Stroke stroke = visibleStrokes.get(i);
+                if (localDeviceId.equals(stroke.deviceId())) {
+                    return stroke.strokeId();
+                }
+            }
+        }
+        return null;
     }
 
     public String roomId() {
@@ -56,5 +75,10 @@ public final class BoardSnapshot {
 
     public int strokeCount() {
         return visibleStrokes.size();
+    }
+
+    /** 当前设备最近一条可见笔迹的编号，没有可撤销笔迹时返回 null。 */
+    public String lastOwnStrokeId() {
+        return lastOwnStrokeId;
     }
 }
