@@ -16,4 +16,8 @@
         <item name="android:statusBarColor">#F7F7FB</item>
         <item name="android:navigationBarColor">#F7F7FB</item>
     </style>
+    <style name="RoomSheetMotion">
+        <item name="android:windowEnterAnimation">@anim/room_sheet_enter</item>
+        <item name="android:windowExitAnimation">@anim/room_sheet_exit</item>
+    </style>
 </resources>

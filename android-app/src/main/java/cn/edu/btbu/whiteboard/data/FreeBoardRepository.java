@@ -21,6 +21,8 @@ import cn.edu.btbu.whiteboard.data.db.DeviceMetaEntity;
 import cn.edu.btbu.whiteboard.data.db.FreeBoardDao;
 import cn.edu.btbu.whiteboard.data.db.FreeBoardEntity;
 import cn.edu.btbu.whiteboard.data.db.ObjectOperationEntity;
+import cn.edu.btbu.whiteboard.data.db.SharedBoardCheckpoint;
+import cn.edu.btbu.whiteboard.core.ObjectWireCodec;
 
 @WorkerThread
 public final class FreeBoardRepository {
@@ -94,6 +96,62 @@ public final class FreeBoardRepository {
         // Every local write allocates a higher counter in the same transaction as the insert.
         return db.runInTransaction(() -> append(replay(base, dao.localOperationsAfter(
                 base.getRoomId(), base.getMaxSeenCounter())), edits));
+    }
+
+    public void openShared(String key) {
+        db.runInTransaction(() -> {
+            if (dao.find(key) == null) {
+                dao.insert(new FreeBoardEntity(key, "联网白板", System.currentTimeMillis(), false));
+                dao.saveCheckpoint(new SharedBoardCheckpoint(key, 0, 0));
+            }
+        });
+    }
+
+    public ObjectBoardState saveShared(String key, Edit edit) {
+        return db.runInTransaction(() -> append(load(key), Collections.singletonList(edit)));
+    }
+
+    public record Transmission(long cursor, List<ObjectOperationEntity> pending) {}
+
+    public Transmission transmission(String key) {
+        return db.runInTransaction(() -> {
+            SharedBoardCheckpoint checkpoint = dao.checkpoint(key);
+            DeviceMetaEntity meta = db.boardDao().anyDeviceMeta();
+            List<ObjectOperationEntity> pending = meta == null ? Collections.emptyList()
+                    : dao.pending(key, meta.deviceId, checkpoint.uploaded);
+            return new Transmission(checkpoint.cursor, pending);
+        });
+    }
+
+    public int sharedPending(String key) {
+        return db.runInTransaction(() -> {
+            DeviceMetaEntity meta = db.boardDao().anyDeviceMeta();
+            SharedBoardCheckpoint checkpoint = dao.checkpoint(key);
+            return meta == null || checkpoint == null ? 0 : dao.pendingCount(key, meta.deviceId, checkpoint.uploaded);
+        });
+    }
+
+    public ObjectBoardState receiveShared(String key, long cursor, long uploaded,
+                                         List<ObjectOperationEntity> incoming) {
+        return db.runInTransaction(() -> {
+            ObjectBoardState current = load(key);
+            List<ObjectOperationEntity> missing = new ArrayList<>();
+            for (ObjectOperationEntity row : incoming) {
+                if (!key.equals(row.boardId)) throw new IllegalArgumentException("Unexpected shared board");
+                ObjectOperationEntity existing = dao.operation(key, row.counter, row.deviceId);
+                if (existing == null) missing.add(row);
+                else if (!ObjectWireCodec.encode(ObjectOperationCodec.decode(existing)).equals(
+                        ObjectWireCodec.encode(ObjectOperationCodec.decode(row)))) {
+                    throw new IllegalArgumentException("Shared operation payload differs");
+                }
+            }
+            ObjectBoardState state = replay(current, missing);
+            dao.append(missing);
+            SharedBoardCheckpoint prior = dao.checkpoint(key);
+            dao.saveCheckpoint(new SharedBoardCheckpoint(key, Math.max(prior.cursor, cursor),
+                    Math.max(prior.uploaded, uploaded)));
+            return state;
+        });
     }
 
     private ObjectBoardState append(ObjectBoardState state, List<Edit> edits) {

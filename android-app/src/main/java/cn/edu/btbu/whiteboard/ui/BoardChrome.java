@@ -116,6 +116,16 @@ final class BoardChrome {
                         canvas.drawRoundRect(3, 9, 14, 20, 2, 2, paint);
                         canvas.drawCircle(16, 8, 5, paint);
                         break;
+                    case "eraser":
+                        line(4, 14, 13, 4, 20, 11, 12, 20, 9, 20, 4, 15, 4, 14);
+                        line(8, 10, 16, 18);
+                        break;
+                    case "invite":
+                        canvas.drawCircle(9, 7, 3.5f, paint);
+                        line(2, 20, 2, 17, 5, 14, 13, 14, 15, 17, 15, 20, 2, 20);
+                        line(19, 5, 19, 13);
+                        line(15, 9, 23, 9);
+                        break;
                     case "text": line(4, 7, 4, 4, 20, 4, 20, 7); line(12, 4, 12, 20); break;
                     case "undo": line(3, 11, 8, 6); line(3, 11, 8, 16); line(3, 11, 16, 11, 20, 15, 20, 19); break;
                     case "redo": line(21, 11, 16, 6); line(21, 11, 16, 16); line(21, 11, 8, 11, 4, 15, 4, 19); break;

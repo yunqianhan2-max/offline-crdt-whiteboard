@@ -50,3 +50,11 @@ v1 紧凑 JSON 无 BOM、缩进或末尾换行。根字段依次为 `version`、
 共享模块的 `SyncMessageCodec.decode(text)` 返回消息类型和对应数据。收到 UPDATE 可把 `message.update` 交给 `MergeEngine.apply`，收到 SNAPSHOT 可读取 `message.snapshot`。服务端使用 `encodeSnapshot(state)` 发送快照，持久化成功后使用 `encodeAck(roomId, opId)` 生成回执。编解码失败以 `IllegalArgumentException` 报告。连接所属房间、设备身份和操作去重由通信层核对。
 
 当前两端沿用 Android 已使用的容量值。按整帧 UTF-8 字节计，JOIN、UPDATE、ACK 上限为 64 KiB，SNAPSHOT 为 16 MiB。每条 ERASE 最多列出 100 个目标，每份快照分别允许 500 条笔迹和 500 个擦除标记。
+
+## 联网房间对象与实时成员
+
+对象操作通过 `POST /api/rooms/{pageId}/objects/exchange` 交换。请求携带上次确认的服务端游标与最多 16 条本机操作，响应携带新游标、是否还有数据以及最多 32 条操作。操作由页面、设备号和逻辑计数唯一标识，重发相同操作只确认一次。服务端按页面串行提交，客户端把收到的操作和游标一起保存到 Room。对象位置、尺寸、颜色和文字分别合并。
+
+`/ws/presence?room={roomId}` 提供房间成员、位置、选区和未落笔的笔迹预览。成员流以根房间为单位，位置和预览附带页面 ID。连接结束或租约到期后移出成员列表，光标在短时间内得不到更新时隐藏。临时预览独立于笔迹确认流程。
+
+更新服务端时运行 Flyway V5，并让反向代理对 `/ws/presence` 保留 WebSocket Upgrade。连接旧服务端时仍可同步 v1 笔迹，新增对象保存在设备上等待补发。

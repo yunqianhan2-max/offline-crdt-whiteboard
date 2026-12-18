@@ -77,11 +77,32 @@ public final class LocalInkView extends View {
 
     void cancelGesture() {
         resetDraft();
+        if (objectLayer != null) objectLayer.cancel();
+        if (presence != null) presence.finishPreview();
         invalidate();
     }
 
     private boolean eraserEnabled;
     private boolean draftUsesEraser;
+    private final RemoteCursorOverlay remote = new RemoteCursorOverlay();
+    private RoomObjectLayer objectLayer;
+    private RoomPresenceSession presence;
+    private boolean roomStyle;
+    private boolean nightCanvas;
+
+    void configureRoomCanvas(boolean night, RoomObjectLayer objects, RoomPresenceSession presence) {
+        roomStyle = true;
+        nightCanvas = night;
+        objectLayer = objects;
+        this.presence = presence;
+        invalidate();
+    }
+
+    void showMembers(String page, List<RoomPresenceSession.Member> members) {
+        remote.update(page, members);
+        invalidate();
+        if (!members.isEmpty()) postInvalidateDelayed(RoomPresenceSession.CURSOR_TTL);
+    }
 
     public LocalInkView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -160,14 +181,25 @@ public final class LocalInkView extends View {
             return;
         }
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(paperColor);
+        paint.setColor(roomStyle && background == null ? (nightCanvas ? 0xff262335 : 0xfff8f9fc) : paperColor);
         canvas.drawRect(paper, paint);
-        paint.setStyle(Paint.Style.STROKE);
-        paint.setColor(borderColor);
-        paint.setStrokeWidth(getResources().getDisplayMetrics().density);
-        canvas.drawRect(paper, paint);
+        if (roomStyle && background == null) {
+            float density = getResources().getDisplayMetrics().density;
+            float pitch = Math.max(8 * density, paper.width() / 20);
+            paint.setColor(nightCanvas ? 0xff514561 : 0xffd9d1e7);
+            for (float x = paper.left + pitch / 2; x < paper.right; x += pitch) {
+                for (float y = paper.top + pitch / 2; y < paper.bottom; y += pitch) {
+                    canvas.drawCircle(x, y, density * 0.7f, paint);
+                }
+            }
+        } else {
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setColor(borderColor);
+            paint.setStrokeWidth(getResources().getDisplayMetrics().density);
+            canvas.drawRect(paper, paint);
+        }
 
-        if (background == null && strokes.isEmpty() && draft.isEmpty()
+        if (!roomStyle && background == null && strokes.isEmpty() && draft.isEmpty()
                 && failedStrokes.isEmpty() && savingStrokes.isEmpty()) {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(hintColor);
@@ -184,6 +216,8 @@ public final class LocalInkView extends View {
         float scale = paper.width() / InkPoint.CANVAS_SIZE;
         canvas.scale(scale, scale);
         drawContent(canvas, true);
+        float unit = getResources().getDisplayMetrics().density / (scale * getScaleX());
+        remote.draw(canvas, objectLayer, unit);
         canvas.restore();
     }
 
@@ -216,6 +250,7 @@ public final class LocalInkView extends View {
         }
         if (!preview) {
             canvas.restoreToCount(layer);
+            if (objectLayer != null) objectLayer.draw(canvas, false);
             return;
         }
         for (int i = 0; i < failedStrokes.size(); i++) {
@@ -233,6 +268,7 @@ public final class LocalInkView extends View {
                     draftWidth);
         }
         canvas.restore();
+        if (objectLayer != null) objectLayer.draw(canvas, true);
     }
 
     private void drawInk(Canvas canvas, List<StrokePoint> points, Path path, int color, float width) {
@@ -252,6 +288,19 @@ public final class LocalInkView extends View {
 
     @Override
     public boolean onTouchEvent(MotionEvent event) {
+        if (objectLayer != null && objectLayer.handlesTouch()) {
+            if (!isEnabled() || paper.isEmpty()) return false;
+            float x = coordinate(event.getX() - paper.left), y = coordinate(event.getY() - paper.top);
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN && !paper.contains(event.getX(), event.getY())) return false;
+            objectLayer.touch(action, x, y, 10 * getResources().getDisplayMetrics().density
+                    * InkPoint.CANVAS_SIZE / (paper.width() * getScaleX()));
+            if (presence != null && action != MotionEvent.ACTION_CANCEL) {
+                presence.pointer(x, y, Collections.emptyList(), 0, 4);
+            }
+            if (action == MotionEvent.ACTION_UP) performClick();
+            return true;
+        }
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 if (!isEnabled() || !paper.contains(event.getX(), event.getY())) {
@@ -295,6 +344,14 @@ public final class LocalInkView extends View {
                 break;
             default:
                 break;
+        }
+        if (presence != null) {
+            int action = event.getActionMasked();
+            if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) {
+                if (pointerId != MotionEvent.INVALID_POINTER_ID) presence.pointer(
+                        coordinate(event.getX() - paper.left), coordinate(event.getY() - paper.top),
+                        draftUsesEraser ? Collections.emptyList() : draft, draftColor, draftWidth);
+            } else presence.finishPreview();
         }
         invalidate();
         return true;

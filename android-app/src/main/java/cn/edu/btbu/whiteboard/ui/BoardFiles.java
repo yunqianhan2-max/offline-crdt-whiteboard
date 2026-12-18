@@ -168,6 +168,7 @@ final class BoardFiles {
                 new android.os.Handler(android.os.Looper.getMainLooper()).post(render);
                 Bitmap bitmap = render.get();
                 try {
+                    drawSharedObjects(page, new android.graphics.Canvas(bitmap));
                     var sheet = pdf.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(SIDE, SIDE, i + 1).create());
                     try {
                         sheet.getCanvas().drawBitmap(bitmap, null, new android.graphics.Rect(0, 0, SIDE, SIDE), null);
@@ -176,6 +177,37 @@ final class BoardFiles {
             }
             pdf.writeTo(out);
         } finally { pdf.close(); }
+    }
+
+    private void drawSharedObjects(Page page, android.graphics.Canvas canvas) throws Exception {
+        var state = cn.edu.btbu.whiteboard.core.ObjectBoardState.empty(page.id());
+        long cursor = 0;
+        boolean more;
+        do {
+            JSONObject body = new JSONObject().put("cursor", cursor).put("operations", new JSONArray());
+            Request request = new Request.Builder().url(canvas(page.id()).addPathSegments("objects/exchange").build())
+                    .post(RequestBody.create(MediaType.get("application/json"), body.toString())).build();
+            try (Response response = app.httpClient().newCall(request).execute()) {
+                // An older deployment can still export its v1 annotation pages.
+                if (response.code() == 404 || response.code() == 405) return;
+                requireSuccess(response);
+                JSONObject exchange = new JSONObject(response.body().string());
+                long next = exchange.getLong("cursor");
+                more = exchange.getBoolean("more");
+                if (next < cursor || more && next == cursor) throw new IOException("对象导出游标无效");
+                cursor = next;
+                JSONArray rows = exchange.getJSONArray("operations");
+                List<cn.edu.btbu.whiteboard.core.ObjectDelta> operations = new ArrayList<>();
+                for (int i = 0; i < rows.length(); i++) {
+                    JSONObject row = rows.getJSONObject(i);
+                    operations.add(cn.edu.btbu.whiteboard.core.ObjectWireCodec.decode(page.id(),
+                            row.getLong("counter"), row.getString("deviceId"), row.getString("payload")));
+                }
+                state = cn.edu.btbu.whiteboard.core.MergeEngine.applyObjects(state, operations);
+            }
+        } while (more);
+        ObjectScene scene = new ObjectScene();
+        for (var object : state.getVisibleObjects()) scene.draw(canvas, object, ObjectScene.bounds(object), false);
     }
 
     Bitmap cachedImage(Page page) throws IOException {

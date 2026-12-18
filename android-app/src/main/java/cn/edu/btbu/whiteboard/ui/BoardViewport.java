@@ -30,6 +30,7 @@ public final class BoardViewport extends FrameLayout {
     private float lastX, lastY, lastSpan;
     private boolean browsing, navigating, moved;
     private int pendingJump = -1;
+    private java.util.function.IntConsumer zoomListener;
 
     public BoardViewport(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -54,6 +55,38 @@ public final class BoardViewport extends FrameLayout {
     void jumpTo(int index) {
         pendingJump = index;
         positionPages();
+    }
+
+    void onZoom(java.util.function.IntConsumer listener) {
+        zoomListener = listener;
+        reportZoom();
+    }
+
+    void zoomBy(float factor) {
+        if (pages.isEmpty() || getWidth() == 0) return;
+        changeView(getWidth() / 2f, getHeight() / 2f, getWidth() / 2f, getHeight() / 2f, factor);
+    }
+
+    void resetView() {
+        zoom = 1;
+        offsetX = (side() - getWidth()) / 2;
+        jumpTo(active);
+        reportZoom();
+    }
+
+    private void reportZoom() {
+        if (zoomListener != null) zoomListener.accept(Math.round(zoom * 100));
+    }
+
+    private void changeView(float beforeX, float beforeY, float afterX, float afterY, float factor) {
+        float oldSide = side(), oldStride = stride();
+        zoom = Math.max(0.5f, Math.min(4f, zoom * factor));
+        offsetX = (offsetX + beforeX) * side() / oldSide - afterX;
+        float documentY = offsetY + beforeY;
+        int anchor = pageAt(documentY, oldStride);
+        offsetY = anchor * stride() + (documentY - anchor * oldStride) * side() / oldSide - afterY;
+        positionPages();
+        reportZoom();
     }
 
     private int baseSide(int width, int height) {
@@ -178,16 +211,9 @@ public final class BoardViewport extends FrameLayout {
         }
         if (action == MotionEvent.ACTION_MOVE) {
             float previousX = lastX, previousY = lastY, previousSpan = lastSpan;
-            float oldSide = side(), oldStride = stride();
             remember(event, -1);
-            if (previousSpan > 0 && lastSpan > 0) {
-                zoom = Math.max(0.5f, Math.min(4f, zoom * lastSpan / previousSpan));
-            }
-            offsetX = (offsetX + previousX) * side() / oldSide - lastX;
-            float documentY = offsetY + previousY;
-            int anchor = pageAt(documentY, oldStride);
-            offsetY = anchor * stride() + (documentY - anchor * oldStride) * side() / oldSide - lastY;
-            positionPages();
+            changeView(previousX, previousY, lastX, lastY,
+                    previousSpan > 0 && lastSpan > 0 ? lastSpan / previousSpan : 1);
             moved = true;
         } else if (action == MotionEvent.ACTION_POINTER_UP) {
             remember(event, event.getActionIndex());

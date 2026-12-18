@@ -65,6 +65,7 @@ public final class LocalBoardActivity extends ComponentActivity {
     private boolean browsing;
     private final java.util.Map<LocalInkView, Runnable> previewCleanup = new java.util.HashMap<>();
     private boolean connectedRoom;
+    private OnlineRoomEditor onlineEditor;
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor();
     private ScheduledFuture<?> polling;
     private java.io.File preparedExport;
@@ -91,9 +92,9 @@ public final class LocalBoardActivity extends ComponentActivity {
             return;
         }
 
-        EdgeToEdge.enable(this,
-                SystemBarStyle.dark(Color.TRANSPARENT),
-                SystemBarStyle.dark(Color.TRANSPARENT));
+        SystemBarStyle bars = online ? SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
+                : SystemBarStyle.dark(Color.TRANSPARENT);
+        EdgeToEdge.enable(this, bars, bars);
         binding = ActivityLocalBoardBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
 
@@ -190,6 +191,9 @@ public final class LocalBoardActivity extends ComponentActivity {
         if (online) {
             board.bind(app.boardRepository(), selectedPageId, () -> createSyncClient(app),
                     app::attachNetworkMonitoring);
+            onlineEditor = new OnlineRoomEditor(this, binding, board, roomId, roomCode,
+                    selectedPageId, files.title(), browsing, penColor, (int) penWidth,
+                    pixel, (int) eraserDiameter, savedInstanceState);
             binding.connectionStatus.setVisibility(View.VISIBLE);
             board.observeRoomState().observe(this, this::renderConnection);
         } else {
@@ -329,6 +333,7 @@ public final class LocalBoardActivity extends ComponentActivity {
         };
         binding.connectionStatus.setText(getString(
                 R.string.room_connection_with_pending, getString(label), state.pendingCount()));
+        if (onlineEditor != null) onlineEditor.connection(state);
     }
 
     private void updateBoardControls(LocalBoardModel board) {
@@ -346,6 +351,42 @@ public final class LocalBoardActivity extends ComponentActivity {
         binding.undoStroke.setEnabled(initialized && !busy && snapshot.lastOwnStrokeId() != null);
         binding.retryFailedStrokes.setEnabled(!busy && initialized);
         binding.discardFailedStrokes.setEnabled(!busy);
+        if (onlineEditor != null) onlineEditor.refreshHistory();
+    }
+
+    void onlineTool(boolean browse, boolean erase) {
+        setMode(browse, erase);
+        if (board != null) updateBoardControls(board);
+    }
+
+    void onlinePenColor(int color) {
+        penColor = color;
+        applyTools();
+    }
+
+    void onlinePenWidth(int width) {
+        penWidth = width;
+        applyTools();
+    }
+
+    void onlineEraser(int diameter, boolean toggleKind) {
+        if (toggleKind) pixel = !pixel;
+        else eraserDiameter = diameter;
+        applyTools();
+    }
+
+    void onlinePages() {
+        if (!canChangePages()) return;
+        CharSequence[] labels = new CharSequence[pages.size()];
+        for (int i = 0; i < labels.length; i++) labels[i] = getString(R.string.board_page, i + 1);
+        new AlertDialog.Builder(this).setTitle(R.string.board_pages)
+                .setSingleChoiceItems(labels, indexOfPage(selectedPageId), (dialog, index) -> {
+                    dialog.dismiss();
+                    if (canChangePages() && index < pages.size()) {
+                        updatePages(pages, pages.get(index).id());
+                        binding.viewport.jumpTo(index);
+                    }
+                }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
     private void setMode(boolean browse, boolean erase) {
@@ -408,6 +449,7 @@ public final class LocalBoardActivity extends ComponentActivity {
         binding.inkView.setPenStyle(penColor, penWidth);
         binding.inkView.setEraserStyle(pixel, eraserDiameter);
         binding.penWidth.setText("线宽 " + (int) penWidth);
+        if (onlineEditor != null) onlineEditor.paintSettings(penColor, (int) penWidth, pixel, (int) eraserDiameter);
     }
 
     private LinearLayout panel() {
@@ -450,6 +492,7 @@ public final class LocalBoardActivity extends ComponentActivity {
         out.putFloat("width", penWidth);
         out.putFloat("diameter", eraserDiameter);
         out.putBoolean("pixel", pixel);
+        if (onlineEditor != null) onlineEditor.save(out);
     }
 
     @Override protected void onStart() {
@@ -457,6 +500,7 @@ public final class LocalBoardActivity extends ComponentActivity {
         if (files == null) return;
         files.observePages(pageObserver);
         if (!changingPages) updatePages(files.cachedPages(), selectedPageId);
+        if (onlineEditor != null) onlineEditor.start();
         if (connectedRoom) {
             UserProfile profile = UserProfile.read(this);
             if (!profile.nickname().isEmpty()) visitPolling = visitWorker.scheduleWithFixedDelay(
@@ -467,7 +511,7 @@ public final class LocalBoardActivity extends ComponentActivity {
                 List<BoardFiles.Page> updated = files.refreshPages();
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    binding.boardTitle.setText(files.title());
+                    showTitle();
                     if (!changingPages) updatePages(updated, selectedPageId);
                 });
             } catch (Exception ex) {
@@ -499,6 +543,7 @@ public final class LocalBoardActivity extends ComponentActivity {
     }
 
     @Override protected void onStop() {
+        if (onlineEditor != null) onlineEditor.stop();
         if (files != null) files.removePageObserver(pageObserver);
         if (polling != null) polling.cancel(false);
         if (visitPolling != null) visitPolling.cancel(false);
@@ -506,6 +551,7 @@ public final class LocalBoardActivity extends ComponentActivity {
     }
 
     @Override protected void onDestroy() {
+        if (onlineEditor != null) onlineEditor.close();
         for (Runnable cleanup : previewCleanup.values()) cleanup.run();
         previewCleanup.clear();
         worker.shutdown();
@@ -525,6 +571,12 @@ public final class LocalBoardActivity extends ComponentActivity {
         runOnUiThread(() -> Toast.makeText(getApplicationContext(), text, Toast.LENGTH_LONG).show());
     }
 
+    private void showTitle() {
+        String title = files.title();
+        binding.boardTitle.setText(title);
+        if (onlineEditor != null) onlineEditor.title(title);
+    }
+
     private void rename() {
         EditText input = new EditText(this);
         input.setSingleLine();
@@ -537,7 +589,7 @@ public final class LocalBoardActivity extends ComponentActivity {
                     if (name.isEmpty()) { toast("请输入画布名称"); return; }
                     work(() -> {
                         files.rename(name);
-                        runOnUiThread(() -> binding.boardTitle.setText(files.title()));
+                        runOnUiThread(this::showTitle);
                     });
                 }).setNegativeButton("取消", null).show();
     }
@@ -584,6 +636,7 @@ public final class LocalBoardActivity extends ComponentActivity {
                 binding.inkView.setBoardBackground(preview.boardBackground());
             }
             board.selectPage(selectedPageId);
+            if (onlineEditor != null) onlineEditor.selectPage(selectedPageId);
             updateBoardControls(board);
         }
         String pageNumber = changingPages ? getString(R.string.adding_board_pages)

@@ -29,6 +29,11 @@ public class RoomStore {
         return IDS.nextLong(1L << 52, 1L << 53);
     }
 
+    public boolean isRootRoom(long room) {
+        return !jdbc.queryForList("SELECT room_id FROM room WHERE room_id=? AND canvas_parent_id IS NULL",
+                Long.class, room).isEmpty();
+    }
+
     public Optional<Room> findByCode(String roomCode) {
         return jdbc.query("""
                 SELECT room_id, room_code, max_seen_counter

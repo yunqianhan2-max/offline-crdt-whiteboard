@@ -34,9 +34,10 @@ import java.util.concurrent.Executors;
                 DeviceMetaEntity.class,
                 FailedDraftEntity.class,
                 FreeBoardEntity.class,
-                ObjectOperationEntity.class
+                ObjectOperationEntity.class,
+                SharedBoardCheckpoint.class
         },
-        version = 2,
+        version = 3,
         exportSchema = true)
 public abstract class BoardDatabase extends RoomDatabase {
 
@@ -64,11 +65,19 @@ public abstract class BoardDatabase extends RoomDatabase {
         }
     };
 
+    public static final Migration MIGRATION_2_3 = new Migration(2, 3) {
+        @Override public void migrate(@NonNull SupportSQLiteDatabase db) {
+            db.execSQL("CREATE TABLE IF NOT EXISTS `shared_board_checkpoint` (`board_id` TEXT NOT NULL, "
+                    + "`cursor` INTEGER NOT NULL, `uploaded` INTEGER NOT NULL, PRIMARY KEY(`board_id`), "
+                    + "FOREIGN KEY(`board_id`) REFERENCES `free_board`(`board_id`) ON UPDATE NO ACTION ON DELETE CASCADE)");
+        }
+    };
+
     private static volatile BoardDatabase instance;
 
     public static BoardDatabase open(@NonNull Context context, String name) {
         return Room.databaseBuilder(context.getApplicationContext(), BoardDatabase.class, name)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build();
     }
 

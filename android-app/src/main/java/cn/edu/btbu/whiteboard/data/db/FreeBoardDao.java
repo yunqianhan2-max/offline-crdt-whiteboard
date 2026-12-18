@@ -9,7 +9,7 @@ import java.util.List;
 
 @Dao
 public interface FreeBoardDao {
-    @Query("SELECT * FROM free_board ORDER BY last_opened_at DESC, board_id")
+    @Query("SELECT * FROM free_board WHERE board_id NOT LIKE 'shared:%' ORDER BY last_opened_at DESC, board_id")
     LiveData<List<FreeBoardEntity>> observeBoards();
 
     @Query("SELECT * FROM free_board WHERE board_id = :id")
@@ -36,4 +36,19 @@ public interface FreeBoardDao {
     List<ObjectOperationEntity> localOperationsAfter(String id, long counter);
 
     @Insert void append(List<ObjectOperationEntity> operations);
+
+    @Query("SELECT * FROM shared_board_checkpoint WHERE board_id = :id")
+    SharedBoardCheckpoint checkpoint(String id);
+
+    @Insert(onConflict = androidx.room.OnConflictStrategy.REPLACE)
+    void saveCheckpoint(SharedBoardCheckpoint value);
+
+    @Query("SELECT * FROM object_operation WHERE board_id=:id AND device_id=:device AND counter>:after ORDER BY counter LIMIT 16")
+    List<ObjectOperationEntity> pending(String id, String device, long after);
+
+    @Query("SELECT COUNT(*) FROM object_operation WHERE board_id=:id AND device_id=:device AND counter>:after")
+    int pendingCount(String id, String device, long after);
+
+    @Query("SELECT * FROM object_operation WHERE board_id=:id AND counter=:counter AND device_id=:device")
+    ObjectOperationEntity operation(String id, long counter, String device);
 }

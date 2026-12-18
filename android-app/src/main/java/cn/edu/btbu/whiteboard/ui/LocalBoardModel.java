@@ -25,6 +25,7 @@ import cn.edu.btbu.whiteboard.data.model.ConnectionState;
 import cn.edu.btbu.whiteboard.data.model.PendingStroke;
 import cn.edu.btbu.whiteboard.data.model.RoomUiState;
 import cn.edu.btbu.whiteboard.data.model.StrokePoint;
+import cn.edu.btbu.whiteboard.data.model.Stroke;
 import cn.edu.btbu.whiteboard.data.model.SubmitResult;
 import cn.edu.btbu.whiteboard.sync.SyncClient;
 
@@ -42,6 +43,7 @@ public final class LocalBoardModel extends ViewModel {
     private int pendingSubmissions;
     private boolean eraseInProgress;
     private boolean cleared;
+    private final java.util.Deque<PendingStroke> redoInk = new java.util.ArrayDeque<>();
     private final ExecutorService eraseWorker = Executors.newSingleThreadExecutor();
     private final Executor mainExecutor;
     private final MutableLiveData<Boolean> submitting = new MutableLiveData<>(false);
@@ -71,6 +73,7 @@ public final class LocalBoardModel extends ViewModel {
         if (pageId.equals(roomId)) return;
         closePage();
         roomId = pageId;
+        redoInk.clear();
         boardSnapshots.setValue(BoardSnapshot.EMPTY);
         submission.setValue(null);
         if (syncClientFactory == null) {
@@ -134,7 +137,7 @@ public final class LocalBoardModel extends ViewModel {
 
     void addStroke(PendingStroke stroke, Runnable onSavedOrFailed) {
         beginSubmission();
-        saveStroke(stroke, onSavedOrFailed);
+        saveStroke(stroke, onSavedOrFailed, true);
     }
 
     void retryFailedStrokes() {
@@ -144,7 +147,7 @@ public final class LocalBoardModel extends ViewModel {
         }
         for (PendingStroke stroke : drafts) {
             beginSubmission();
-            saveStroke(stroke, null);
+            saveStroke(stroke, null, true);
         }
     }
 
@@ -155,10 +158,11 @@ public final class LocalBoardModel extends ViewModel {
         }
     }
 
-    private void saveStroke(PendingStroke stroke, Runnable onSavedOrFailed) {
+    private void saveStroke(PendingStroke stroke, Runnable onSavedOrFailed, boolean newEdit) {
         repository.submitStroke(roomId, stroke, result -> {
             List<PendingStroke> drafts = new ArrayList<>(failedStrokeDrafts());
             if (result.isSavedLocally()) {
+                if (newEdit) redoInk.clear();
                 if (drafts.remove(stroke)) {
                     failedStrokes.setValue(Collections.unmodifiableList(drafts));
                 }
@@ -178,11 +182,33 @@ public final class LocalBoardModel extends ViewModel {
         BoardSnapshot snapshot = observeBoard().getValue();
         if (pendingSubmissions == 0 && snapshot != null && snapshot.initialized()
                 && snapshot.lastOwnStrokeId() != null) {
+            Stroke previous = null;
+            for (Stroke stroke : snapshot.visibleStrokes()) {
+                if (stroke.strokeId().equals(snapshot.lastOwnStrokeId())) previous = stroke;
+            }
+            if (previous == null) return;
+            PendingStroke draft = new PendingStroke(previous.color(), previous.width(), previous.points());
             beginSubmission();
-            repository.submitErase(snapshot.roomId(), Collections.singleton(snapshot.lastOwnStrokeId()),
-                    this::finishSubmission);
+            repository.submitErase(snapshot.roomId(), Collections.singleton(snapshot.lastOwnStrokeId()), result -> {
+                if (result.isSavedLocally()) redoInk.push(draft);
+                finishSubmission(result);
+            });
         }
     }
+
+    boolean canRedoInk() { return !redoInk.isEmpty(); }
+
+    void redoStroke() {
+        if (pendingSubmissions != 0 || redoInk.isEmpty()) return;
+        PendingStroke stroke = redoInk.peek();
+        beginSubmission();
+        repository.submitStroke(roomId, stroke, result -> {
+            if (result.isSavedLocally()) redoInk.pop();
+            finishSubmission(result);
+        });
+    }
+
+    void reconnect() { if (syncClient != null) syncClient.reconnectNow(); }
 
     void eraseStrokes(List<StrokePoint> trail, float radius) {
         BoardSnapshot snapshot = boardSnapshots.getValue();
@@ -209,6 +235,7 @@ public final class LocalBoardModel extends ViewModel {
             return;
         }
         repository.submitErase(roomId, hits, result -> {
+            if (result.isSavedLocally()) redoInk.clear();
             eraseInProgress = false;
             finishSubmission(result);
         });

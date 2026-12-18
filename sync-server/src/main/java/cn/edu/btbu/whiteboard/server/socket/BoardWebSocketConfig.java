@@ -11,13 +11,16 @@ import org.springframework.web.socket.config.annotation.WebSocketHandlerRegistry
 @Profile("!dev-echo")
 public class BoardWebSocketConfig implements WebSocketConfigurer {
     private final BoardSocketHandler handler;
+    private final PresenceSocketHandler presence;
 
-    BoardWebSocketConfig(BoardSocketHandler handler) {
+    BoardWebSocketConfig(BoardSocketHandler handler, PresenceSocketHandler presence) {
         this.handler = handler;
+        this.presence = presence;
     }
 
     @Override
     public void registerWebSocketHandlers(WebSocketHandlerRegistry registry) {
         registry.addHandler(handler, "/ws/board");
+        registry.addHandler(presence, "/ws/presence");
     }
 }
