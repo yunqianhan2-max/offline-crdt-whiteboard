@@ -98,10 +98,28 @@ public final class LocalInkView extends View {
         invalidate();
     }
 
+    private final Runnable refreshRemoteCursors = () -> {
+        invalidate();
+        scheduleCursorRefresh(remote.members());
+    };
+
     void showMembers(String page, List<RoomPresenceSession.Member> members) {
         remote.update(page, members);
         invalidate();
-        if (!members.isEmpty()) postInvalidateDelayed(RoomPresenceSession.CURSOR_TTL);
+        scheduleCursorRefresh(members);
+    }
+
+    private void scheduleCursorRefresh(List<RoomPresenceSession.Member> members) {
+        long now = android.os.SystemClock.elapsedRealtime();
+        long next = Long.MAX_VALUE;
+        for (RoomPresenceSession.Member member : members) {
+            long fade = member.movedAt() + RemoteCursorOverlay.FADE_AFTER - now;
+            long hide = member.receivedAt() + RoomPresenceSession.CURSOR_TTL - now;
+            if (fade > 0) next = Math.min(next, fade);
+            if (hide > 0) next = Math.min(next, hide);
+        }
+        removeCallbacks(refreshRemoteCursors);
+        if (next != Long.MAX_VALUE) postDelayed(refreshRemoteCursors, next);
     }
 
     public LocalInkView(Context context, AttributeSet attrs) {

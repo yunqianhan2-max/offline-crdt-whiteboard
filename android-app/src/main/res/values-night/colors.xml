@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="board_base">#211F2E</color>
+    <color name="board_card">#302C42</color>
+    <color name="board_text">#F2EDF9</color>
+    <color name="board_muted">#B8AFCD</color>
+    <color name="board_accent">#C8B7FF</color>
+    <color name="board_tint">#43385E</color>
+    <color name="board_edge">#49415D</color>
+    <color name="board_error">#FFA4B0</color>
+    <color name="board_error_tint">#542A3B</color>
+    <color name="board_warning">#FFCD80</color>
+    <color name="board_success">#8DE6B9</color>
+    <color name="board_ripple">#38C8B7FF</color>
+    <color name="board_canvas">#242233</color>
+</resources>

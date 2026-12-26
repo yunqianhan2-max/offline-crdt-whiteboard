@@ -51,21 +51,30 @@ public final class RoomActivity extends ComponentActivity {
     private final android.util.LruCache<String, Bitmap> previews = new android.util.LruCache<>(28);
     private final List<FreeBoardEntity> freeBoards = new ArrayList<>();
     private final List<RoomEntity> rooms = new ArrayList<>();
+    private final List<RoomEntity> localDocuments = new ArrayList<>();
     private BoardChrome ui;
     private WhiteboardApp app;
     private FreeBoardRepository repository;
     private RoomEntryModel entry;
     private LinearLayout content, nav;
-    private TextView profile, message;
+    private TextView profile, message, profileFeedback;
+    private final Runnable hideProfileFeedback = () -> profileFeedback.setVisibility(View.GONE);
     private ProgressBar progress;
     private EditText search;
     private LinearLayout collection;
     private int page, filter;
-    private boolean listMode, working, onlineBusy, freeLoaded, roomsLoaded, resetAvailable;
+    private boolean listMode, working, onlineBusy, freeLoaded, roomsLoaded, localDocumentsLoaded, resetAvailable;
     private boolean openingBoard;
     private String query = "", entryError;
     private final ActivityResultLauncher<Intent> editProfile =
-            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> refreshProfile());
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                refreshProfile();
+                if (result.getResultCode() == RESULT_OK) {
+                    profileFeedback.setVisibility(View.VISIBLE);
+                    profileFeedback.removeCallbacks(hideProfileFeedback);
+                    profileFeedback.postDelayed(hideProfileFeedback, 2200);
+                }
+            });
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -86,10 +95,16 @@ public final class RoomActivity extends ComponentActivity {
             freeLoaded = true;
             renderCards();
         });
-        entry.observeCachedRooms(app.database()).observe(this, result -> {
+        entry.observeKnownRooms(app.database()).observe(this, result -> {
             rooms.clear();
-            for (RoomEntity room : result) if (room.roomCode != null) rooms.add(room);
+            rooms.addAll(result);
             roomsLoaded = true;
+            renderCards();
+        });
+        app.previewRooms().localRooms().observeRooms().observe(this, result -> {
+            localDocuments.clear();
+            for (RoomEntity room : result) if (room.roomCode != null) localDocuments.add(room);
+            localDocumentsLoaded = true;
             renderCards();
         });
         entry.loading().observe(this, busy -> {
@@ -129,7 +144,6 @@ public final class RoomActivity extends ComponentActivity {
 
     private void build() {
         LinearLayout root = ui.column();
-        root.setFitsSystemWindows(true);
         root.setBackgroundColor(ui.base);
         setContentView(root);
         LinearLayout header = ui.row();
@@ -141,12 +155,20 @@ public final class RoomActivity extends ComponentActivity {
         LinearLayout brand = ui.column();
         brand.setPadding(ui.dp(11), 0, 0, 0);
         brand.addView(ui.label("CoBoard", 23, ui.text, true));
-        brand.addView(ui.label("我的工作空间", 12, ui.muted, false));
+        brand.addView(ui.label(getString(R.string.home_workspace), 12, ui.muted, false));
         header.addView(brand, new LinearLayout.LayoutParams(0, -2, 1));
-        profile = ui.action("我的", this::openProfile);
+        profile = ui.action(getString(R.string.home_me), this::openProfile);
+        profile.setMaxWidth(ui.dp(120));
+        profile.setMaxLines(1);
+        profile.setEllipsize(android.text.TextUtils.TruncateAt.END);
         header.addView(profile);
         refreshProfile();
         root.addView(header);
+        profileFeedback = ui.label(getString(R.string.profile_saved), 14, ui.success, true);
+        profileFeedback.setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(6));
+        profileFeedback.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        profileFeedback.setVisibility(View.GONE);
+        root.addView(profileFeedback);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
@@ -160,12 +182,13 @@ public final class RoomActivity extends ComponentActivity {
         nav.setPadding(ui.dp(10), ui.dp(4), ui.dp(10), ui.dp(4));
         ui.surface(nav, ui.card, 12, 3);
         root.addView(nav);
+        BoardChrome.insets(this, root, header, nav);
         showPage(page);
     }
 
     private void refreshProfile() {
         String name = UserProfile.read(this).nickname();
-        if (name.isEmpty()) profile.setText("我的");
+        if (name.isEmpty()) profile.setText(getString(R.string.home_me));
         else {
             UserProfile user = UserProfile.read(this);
             profile.setText(UserProfile.icon(user.avatar()) + " " + user.nickname());
@@ -179,14 +202,13 @@ public final class RoomActivity extends ComponentActivity {
         collection = null;
         content.removeAllViews();
         nav.removeAllViews();
-        String[] labels = {"首页", "模板", "协作", "我的"};
+        String[] labels = {getString(R.string.home_tab), getString(R.string.templates_tab), getString(R.string.collaboration_tab), getString(R.string.home_me)};
         String[] icons = {"shape", "note", "pen", "more"};
         for (int i = 0; i < labels.length; i++) {
             int tab = i;
             View item = ui.tool(icons[i], labels[i], () -> showPage(tab));
             item.setSelected(page == i);
-            if (page == i) item.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ui.tint));
-            nav.addView(item, new LinearLayout.LayoutParams(0, ui.dp(51), 1));
+            nav.addView(item, new LinearLayout.LayoutParams(0, -2, 1));
         }
         message = ui.label("", 13, ui.accent, false);
         message.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
@@ -196,8 +218,8 @@ public final class RoomActivity extends ComponentActivity {
         else if (page == 1) showTemplates();
         else if (page == 2) showCollaboration();
         else {
-            heading("个人中心", "管理昵称与头像");
-            content.addView(ui.action("编辑个人资料", this::openProfile));
+            heading(getString(R.string.profile_center), getString(R.string.profile_summary));
+            content.addView(ui.action(getString(R.string.profile_edit), this::openProfile));
             addFeedback();
         }
         showMessage();
@@ -219,7 +241,7 @@ public final class RoomActivity extends ComponentActivity {
         search.setTextSize(15);
         search.setTextColor(ui.text);
         search.setHintTextColor(ui.muted);
-        search.setHint("搜索白板");
+        search.setHint(getString(R.string.search_boards));
         search.setPadding(ui.dp(16), 0, ui.dp(16), 0);
         search.setBackground(ui.rounded(ui.card, 15));
         search.setText(query);
@@ -234,34 +256,37 @@ public final class RoomActivity extends ComponentActivity {
         content.setFocusableInTouchMode(true);
         content.requestFocus();
         content.addView(search, new LinearLayout.LayoutParams(-1, ui.dp(48)));
-        quickPair("＋  创建白板", "自由画布或文档批注", this::chooseMode,
-                "加入房间", "使用六位协作码", () -> askCode(true));
         addFeedback();
+        section(getString(R.string.home_local_section));
+        quickPair(getString(R.string.free_canvas), getString(R.string.create_local_draft), () -> createFree(-1),
+                getString(R.string.document_markup), getString(R.string.local_document_description), this::chooseLocalDocument);
+        section(getString(R.string.home_collaboration_section));
+        quickPair(getString(R.string.create_online_room), getString(R.string.invite_collaboration), () -> entry.openOnline(app.database(), app.roomApi()::createRoom),
+                getString(R.string.join_room), getString(R.string.use_room_code), () -> askCode(true));
 
         LinearLayout bar = ui.row();
-        TextView title = ui.label("白板", 22, ui.text, true);
+        TextView title = ui.label(getString(R.string.board), 22, ui.text, true);
         bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        bar.addView(ui.action(listMode ? "网格" : "列表", () -> {
+        bar.addView(ui.action(listMode ? getString(R.string.grid) : getString(R.string.list), () -> {
             listMode = !listMode;
             getPreferences(MODE_PRIVATE).edit().putBoolean("list", listMode).apply();
             showPage(0);
         }));
         content.addView(bar);
         LinearLayout chips = ui.row();
-        String[] names = {"最近", "本地", "联网", "收藏"};
+        String[] names = {getString(R.string.recent), getString(R.string.local), getString(R.string.online), getString(R.string.favorite)};
         for (int i = 0; i < names.length; i++) {
             int index = i;
             TextView chip = ui.action(names[i], () -> {
                 filter = index;
                 showPage(0);
             });
-            chip.setMinHeight(ui.dp(42));
             chip.setTextColor(filter == i ? ui.accent : ui.muted);
             ui.clickable(chip, filter == i ? ui.tint : ui.card, 12, () -> {
                 filter = index;
                 showPage(0);
             });
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ui.dp(42), 1);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -2, 1);
             if (i != 0) params.setMarginStart(ui.dp(6));
             chips.addView(chip, params);
         }
@@ -270,12 +295,18 @@ public final class RoomActivity extends ComponentActivity {
         content.addView(collection);
     }
 
+    private void section(String title) {
+        TextView section = ui.label(title, 17, ui.text, true);
+        section.setPadding(0, ui.dp(12), 0, 0);
+        content.addView(section);
+    }
+
     private void showCollaboration() {
-        heading("协作房间", "创建房间或从房间码加入");
-        quickPair("创建联网房间", "开启实时笔迹协作", () -> entry.openOnline(app.database(), app.roomApi()::createRoom),
-                "加入房间", "输入协作码", () -> askCode(true));
+        heading(getString(R.string.collaboration_rooms), getString(R.string.collaboration_rooms_description));
+        quickPair(getString(R.string.create_online_room), getString(R.string.live_ink_description), () -> entry.openOnline(app.database(), app.roomApi()::createRoom),
+                getString(R.string.join_room), getString(R.string.enter_room_code), () -> askCode(true));
         addFeedback();
-        TextView title = ui.label("最近协作", 19, ui.text, true);
+        TextView title = ui.label(getString(R.string.recent_collaboration), 19, ui.text, true);
         title.setPadding(0, ui.dp(14), 0, ui.dp(4));
         content.addView(title);
         collection = ui.column();
@@ -283,7 +314,7 @@ public final class RoomActivity extends ComponentActivity {
     }
 
     private void showTemplates() {
-        heading("模板中心", "从一张可编辑的白板开始");
+        heading(getString(R.string.templates_title), getString(R.string.templates_description));
         for (int i = 0; i < BoardTemplates.NAMES.length; i++) {
             int template = i;
             LinearLayout card = ui.column();
@@ -309,20 +340,21 @@ public final class RoomActivity extends ComponentActivity {
     private void quickPair(String left, String leftDetail, Runnable a, String right, String rightDetail, Runnable b) {
         LinearLayout row = ui.row();
         row.setPadding(0, ui.dp(12), 0, ui.dp(8));
-        row.addView(quick(left, leftDetail, true, a), new LinearLayout.LayoutParams(0, ui.dp(78), 1));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ui.dp(78), 1);
+        row.addView(quick(left, leftDetail, true, a), new LinearLayout.LayoutParams(0, -1, 1));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, -1, 1);
         params.setMarginStart(ui.dp(9));
         row.addView(quick(right, rightDetail, false, b), params);
-        content.addView(row);
+        content.addView(row, new LinearLayout.LayoutParams(-1, -2));
     }
 
     private View quick(String title, String detail, boolean primary, Runnable action) {
         LinearLayout box = ui.column();
         box.setGravity(Gravity.CENTER_VERTICAL);
-        box.setPadding(ui.dp(12), 0, ui.dp(8), 0);
-        ui.clickable(box, primary ? 0xff6652b9 : ui.tint, 17, action);
-        box.addView(ui.label(title, 15, primary ? Color.WHITE : ui.text, true));
-        box.addView(ui.label(detail, 11, primary ? 0xffeee6ff : ui.muted, false));
+        box.setMinimumHeight(ui.dp(68));
+        box.setPadding(ui.dp(12), ui.dp(8), ui.dp(8), ui.dp(8));
+        ui.clickable(box, primary ? ui.tint : ui.card, 17, action);
+        box.addView(ui.label(title, 15, primary ? ui.accent : ui.text, true));
+        box.addView(ui.label(detail, 12, ui.muted, false));
         return box;
     }
 
@@ -334,8 +366,7 @@ public final class RoomActivity extends ComponentActivity {
     private void showMessage() {
         if (message == null) return;
         progress.setVisibility(working || onlineBusy ? View.VISIBLE : View.GONE);
-        message.setText(entryError == null ? "" : entryError
-                + (resetAvailable ? "  ·  恢复默认服务" : ""));
+        message.setText(entryError == null ? "" : resetAvailable ? getString(R.string.room_reset_prompt, entryError) : entryError);
         message.setVisibility(entryError == null ? View.GONE : View.VISIBLE);
         message.setOnClickListener(resetAvailable ? view -> {
             app.resetServerBaseUrl();
@@ -348,8 +379,8 @@ public final class RoomActivity extends ComponentActivity {
     private void renderCards() {
         if (collection == null) return;
         collection.removeAllViews();
-        if (!freeLoaded || !roomsLoaded) {
-            empty("正在加载白板…");
+        if (!freeLoaded || !roomsLoaded || !localDocumentsLoaded) {
+            empty(getString(R.string.loading_boards));
             return;
         }
         String needle = page == 0 ? query.trim().toLowerCase(Locale.ROOT) : "";
@@ -362,7 +393,9 @@ public final class RoomActivity extends ComponentActivity {
             }
         }
         if (filter != 3 || page == 2) {
-            for (RoomEntity room : rooms) {
+            List<RoomEntity> documents = new ArrayList<>(rooms);
+            if (page == 0 && filter != 2) documents.addAll(localDocuments);
+            for (RoomEntity room : documents) {
                 boolean online = isOnline(room);
                 if (page == 2 && !online || page == 0 && (filter == 1 && online || filter == 2 && !online)) continue;
                 String name = BoardFiles.title(this, room.roomId, room.lastOpenedAt);
@@ -373,8 +406,8 @@ public final class RoomActivity extends ComponentActivity {
         }
         cards.sort(Comparator.comparingLong((Card card) -> card.lastOpened).reversed());
         if (cards.isEmpty()) {
-            empty(!needle.isEmpty() ? "没有找到匹配的白板" : page == 2 ? "还没有协作记录"
-                    : filter == 3 ? "收藏的白板会显示在这里" : "创建白板，或从模板开始");
+            empty(!needle.isEmpty() ? getString(R.string.no_matching_boards) : page == 2 ? getString(R.string.no_recent_collaboration)
+                    : filter == 3 ? getString(R.string.no_favorites) : getString(R.string.no_boards));
             return;
         }
         boolean compact = listMode || page == 2 || getResources().getConfiguration().screenWidthDp < 330;
@@ -419,7 +452,7 @@ public final class RoomActivity extends ComponentActivity {
             card.addView(preview, new LinearLayout.LayoutParams(compact ? ui.dp(102) : -1, ui.dp(compact ? 64 : 97)));
             thumbnail(data.board, preview);
         } else {
-            String icon = isOnline(data.room) ? "联网房间" : "文档批注";
+            String icon = isOnline(data.room) ? getString(R.string.online_room) : getString(R.string.document_markup);
             TextView badge = ui.label(icon, 13, ui.accent, true);
             badge.setGravity(Gravity.CENTER);
             ui.surface(badge, ui.tint, 11, 0);
@@ -438,36 +471,44 @@ public final class RoomActivity extends ComponentActivity {
         name.setMaxLines(1);
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         info.addView(name);
+        if (data.room != null) {
+            int badge = !isOnline(data.room) ? R.string.home_local_badge
+                    : data.room.isOpenableOffline() ? R.string.home_cached_badge : R.string.home_waiting_cache_badge;
+            TextView availability = ui.label(getString(badge), 11, ui.accent, true);
+            availability.setPadding(ui.dp(5), 0, ui.dp(5), 0);
+            ui.surface(availability, ui.tint, 6, 0);
+            info.addView(availability, new LinearLayout.LayoutParams(-2, -2));
+        }
         info.addView(ui.label(DateUtils.getRelativeTimeSpanString(data.lastOpened,
                 System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS), 11, ui.muted, false));
         details.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
         String label = data.board != null && data.board.favorite ? "★" : "⋯";
         TextView menu = ui.action(label, () -> cardMenu(data));
-        menu.setContentDescription(data.title + "，白板菜单");
+        menu.setContentDescription(getString(R.string.board_card_menu, data.title));
         menu.setPadding(0, 0, 0, 0);
         menu.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ui.card));
-        details.addView(menu, new LinearLayout.LayoutParams(ui.dp(45), ui.dp(49)));
+        details.addView(menu, new LinearLayout.LayoutParams(ui.dp(48), -2));
         card.addView(details, compact ? new LinearLayout.LayoutParams(0, -2, 1) : new LinearLayout.LayoutParams(-1, -2));
         return card;
     }
 
     private void cardMenu(Card card) {
         if (card.board == null) {
-            if (isOnline(card.room)) choices("联网房间", new String[]{"打开", "分享房间码"},
+            if (isOnline(card.room)) choices(getString(R.string.online_room), new String[]{getString(R.string.open), getString(R.string.share_room_code)},
                     i -> { if (i == 0) openDocument(card.room); else shareRoom(this, card.room.roomCode); });
             else openDocument(card.room);
             return;
         }
         String id = card.board.boardId;
-        choices("白板管理", new String[]{"重命名", card.board.favorite ? "取消收藏" : "收藏", "复制", "删除"},
+        choices(getString(R.string.board_management), new String[]{getString(R.string.rename), card.board.favorite ? getString(R.string.unfavorite) : getString(R.string.favorite), getString(R.string.copy), getString(R.string.delete)},
                 i -> {
-                    if (i == 0) ask("白板名称", card.title, 80,
+                    if (i == 0) ask(getString(R.string.board_name), card.title, 80,
                             name -> work(() -> { repository.rename(id, name); return null; }, ignored -> {}));
                     if (i == 1) work(() -> { app.database().freeBoardDao().toggleFavorite(id); return null; }, ignored -> {});
                     if (i == 2) work(() -> repository.duplicate(id), copy -> openFree(copy.boardId));
-                    if (i == 3) new AlertDialog.Builder(this).setTitle("删除「" + card.title + "」？")
-                            .setMessage("该白板及其对象将从此设备删除。")
-                            .setNegativeButton("取消", null).setPositiveButton("删除", (dialog, which) ->
+                    if (i == 3) new AlertDialog.Builder(this).setTitle(getString(R.string.board_delete_title, card.title))
+                            .setMessage(getString(R.string.board_delete_message))
+                            .setNegativeButton(getString(android.R.string.cancel), null).setPositiveButton(getString(R.string.delete), (dialog, which) ->
                                     work(() -> { app.database().freeBoardDao().delete(id); return null; },
                                             ignored -> previews.remove(freePreviewKey(card.board))))
                             .show();
@@ -569,26 +610,52 @@ public final class RoomActivity extends ComponentActivity {
         });
     }
 
-    private void chooseMode() {
-        choices("创建白板", new String[]{"自由画布", "文档批注", "联网白板", "按码打开本地文档"}, mode -> {
-            if (mode == 0) createFree(-1);
-            else if (mode == 1) entry.open(app.previewRooms().localRooms()::create);
-            else if (mode == 2) entry.openOnline(app.database(), app.roomApi()::createRoom);
+    private void chooseLocalDocument() {
+        choices(getString(R.string.document_markup), new String[]{getString(R.string.new_local_document), getString(R.string.open_local_document)}, mode -> {
+            if (mode == 0) entry.open(app.previewRooms().localRooms()::create);
             else askCode(false);
         });
     }
 
     private void createFree(int template) {
         if (working || onlineBusy) return;
-        String title = template < 0 ? "未命名白板" : BoardTemplates.NAMES[template];
-        ask("白板名称", title, 80, name -> work(() ->
+        String title = template < 0 ? getString(R.string.untitled_board) : BoardTemplates.NAMES[template];
+        ask(getString(R.string.board_name), title, 80, name -> work(() ->
                 repository.create(name, template < 0 ? Collections.emptyList() : BoardTemplates.create(template)),
                 board -> openFree(board.boardId)));
     }
 
     private void askCode(boolean online) {
         if (working || onlineBusy) return;
-        ask("输入六位房间码", "", 6, code -> {
+        EditText input = new EditText(this);
+        input.setSingleLine(true);
+        input.setHint(R.string.room_code_hint);
+        input.setInputType(android.text.InputType.TYPE_CLASS_TEXT
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_CHARACTERS | android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        InputFilter alphabet = (source, start, end, dest, dstart, dend) -> {
+            String entered = source.subSequence(start, end).toString();
+            String upper = entered.toUpperCase(Locale.ROOT);
+            String filtered = upper.replaceAll("[^2-9A-HJ-NP-Z]", "");
+            return entered.equals(filtered) ? null : filtered;
+        };
+        input.setFilters(new InputFilter[]{alphabet, new InputFilter.LengthFilter(6)});
+        LinearLayout form = ui.column();
+        form.setPadding(ui.dp(20), 0, ui.dp(20), ui.dp(8));
+        form.addView(input);
+        TextView hint = ui.label(getString(R.string.room_code_alphabet_hint), 13, ui.muted, false);
+        form.addView(hint);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.room_code_hint).setView(form)
+                .setNegativeButton(android.R.string.cancel, null).setPositiveButton(android.R.string.ok, null).create();
+        input.requestFocus();
+        dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
+            String code = input.getText().toString();
+            if (code.length() != 6) {
+                input.setError(getString(R.string.room_code_length_error));
+                return;
+            }
+            dialog.dismiss();
             if (online) entry.openOnline(app.database(), callback -> app.roomApi().findByCode(code, callback));
             else entry.open(() -> app.previewRooms().localRooms().findOpenable(code));
         });
@@ -605,13 +672,13 @@ public final class RoomActivity extends ComponentActivity {
         wrapper.setPadding(ui.dp(20), 0, ui.dp(20), 0);
         wrapper.addView(input);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle(title).setView(wrapper)
-                .setNegativeButton("取消", null).setPositiveButton("确定", null).create();
+                .setNegativeButton(getString(android.R.string.cancel), null).setPositiveButton(getString(android.R.string.ok), null).create();
         input.requestFocus();
         dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         dialog.show();
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
             String value = input.getText().toString().trim();
-            if (value.isEmpty()) input.setError("请输入内容");
+            if (value.isEmpty()) input.setError(getString(R.string.required_input));
             else {
                 dialog.dismiss();
                 apply.accept(value);
@@ -645,8 +712,8 @@ public final class RoomActivity extends ComponentActivity {
 
     static void shareRoom(ComponentActivity host, String code) {
         Intent intent = new Intent(Intent.ACTION_SEND).setType("text/plain")
-                .putExtra(Intent.EXTRA_TEXT, "在 CoBoard 加入协作房间，房间码 " + code);
-        host.startActivity(Intent.createChooser(intent, "分享房间码"));
+                .putExtra(Intent.EXTRA_TEXT, host.getString(R.string.room_share_message, code));
+        host.startActivity(Intent.createChooser(intent, host.getString(R.string.share_room_code)));
     }
 
     private <T> void work(Callable<T> operation, java.util.function.Consumer<T> done) {
@@ -667,7 +734,7 @@ public final class RoomActivity extends ComponentActivity {
                 android.util.Log.w("RoomActivity", "工作空间操作失败", failure);
                 runOnUiThread(() -> {
                     working = false;
-                    entryError = "操作失败，请重试";
+                    entryError = getString(R.string.workspace_action_failed);
                     showMessage();
                 });
             }

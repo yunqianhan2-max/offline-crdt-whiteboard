@@ -49,11 +49,17 @@ public class SharedRoomFilesTest {
                 assertEquals(1, peer.arrivals(0).length());
                 peer.rename("房间新名称");
                 peer.addBlankPage();
-                var notice = instrumentation.getUiAutomation().executeAndWaitForEvent(() -> {
-                    try { peer.registerVisit(UUID.randomUUID().toString(), new UserProfile("新成员", 2)); }
-                    catch (Exception ex) { throw new AssertionError(ex); }
-                }, event -> event.getText().toString().contains("新成员 加入了房间"), 12000);
-                assertNotNull(notice);
+                peer.registerVisit(UUID.randomUUID().toString(), new UserProfile("新成员", 2));
+                java.util.concurrent.atomic.AtomicBoolean announced = new java.util.concurrent.atomic.AtomicBoolean();
+                deadline = android.os.SystemClock.elapsedRealtime() + 12000;
+                do {
+                    scenario.onActivity(a -> {
+                        android.widget.TextView banner = a.findViewById(cn.edu.btbu.whiteboard.R.id.arrival_banner);
+                        announced.set(banner.isShown() && banner.getText().toString().contains("新成员 加入了房间"));
+                    });
+                    if (!announced.get()) Thread.sleep(75);
+                } while (!announced.get() && android.os.SystemClock.elapsedRealtime() < deadline);
+                assertTrue("The room should show the member arrival banner", announced.get());
                 java.util.concurrent.atomic.AtomicBoolean updated = new java.util.concurrent.atomic.AtomicBoolean();
                 deadline = android.os.SystemClock.elapsedRealtime() + 8000;
                 do {
@@ -65,6 +71,13 @@ public class SharedRoomFilesTest {
                     if (!updated.get()) Thread.sleep(100);
                 } while (!updated.get() && android.os.SystemClock.elapsedRealtime() < deadline);
                 assertTrue("Open board should refresh the title and pages", updated.get());
+                deadline = android.os.SystemClock.elapsedRealtime() + 3500;
+                do {
+                    scenario.onActivity(a -> announced.set(a.findViewById(
+                            cn.edu.btbu.whiteboard.R.id.arrival_banner).isShown()));
+                    if (announced.get()) Thread.sleep(75);
+                } while (announced.get() && android.os.SystemClock.elapsedRealtime() < deadline);
+                assertFalse("The member arrival banner should dismiss automatically", announced.get());
             }
         } finally {
             original.save(app);

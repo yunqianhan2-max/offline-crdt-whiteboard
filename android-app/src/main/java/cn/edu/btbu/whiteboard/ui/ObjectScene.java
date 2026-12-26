@@ -22,6 +22,7 @@ import cn.edu.btbu.whiteboard.core.ObjectType;
 import static cn.edu.btbu.whiteboard.core.ObjectProperty.*;
 
 final class ObjectScene {
+    static final int NIGHT_INK = 0xffe5dff4;
     static final int INK = 0xff302b40;
     static final int PURPLE = 0xff7766c9;
     static final int[] COLORS = {0xffffe69b, 0xffefcff0, 0xffdcd3fb, 0xffc8eadb, 0xffbfe2ff, INK};
@@ -58,18 +59,20 @@ final class ObjectScene {
 
     static RectF bounds(List<BoardObject> objects) {
         RectF result = new RectF();
-        for (BoardObject object : objects) {
-            RectF rect = bounds(object);
-            float angle = (float) Math.toRadians(value(object, ROTATION, 0f));
-            float halfWidth = (Math.abs((float) Math.cos(angle)) * rect.width()
-                    + Math.abs((float) Math.sin(angle)) * rect.height()) / 2;
-            float halfHeight = (Math.abs((float) Math.sin(angle)) * rect.width()
-                    + Math.abs((float) Math.cos(angle)) * rect.height()) / 2;
-            float pad = value(object, LINE_WIDTH, 4f);
-            result.union(rect.centerX() - halfWidth - pad, rect.centerY() - halfHeight - pad,
-                    rect.centerX() + halfWidth + pad, rect.centerY() + halfHeight + pad);
-        }
+        for (BoardObject object : objects) result.union(paddedBounds(object));
         return result;
+    }
+
+    static RectF paddedBounds(BoardObject object) {
+        RectF rect = bounds(object);
+        float angle = (float) Math.toRadians(value(object, ROTATION, 0f));
+        float halfWidth = (Math.abs((float) Math.cos(angle)) * rect.width()
+                + Math.abs((float) Math.sin(angle)) * rect.height()) / 2;
+        float halfHeight = (Math.abs((float) Math.sin(angle)) * rect.width()
+                + Math.abs((float) Math.cos(angle)) * rect.height()) / 2;
+        float pad = value(object, LINE_WIDTH, 4f);
+        return new RectF(rect.centerX() - halfWidth - pad, rect.centerY() - halfHeight - pad,
+                rect.centerX() + halfWidth + pad, rect.centerY() + halfHeight + pad);
     }
 
     static <T> T value(BoardObject object, ObjectProperty<T> property, T fallback) {
@@ -87,11 +90,28 @@ final class ObjectScene {
     }
 
     void draw(Canvas canvas, BoardObject object, RectF rect, boolean miniature) {
+        draw(canvas, object, rect, miniature, null);
+    }
+
+    void drawForPaper(Canvas canvas, BoardObject object, RectF rect, boolean miniature, boolean dark) {
+        draw(canvas, object, rect, miniature, dark);
+    }
+
+    private static int paperInk(int color, Boolean dark) {
+        if (dark == null) return color;
+        if (!dark && color == NIGHT_INK) return INK;
+        if (dark && color == INK) return NIGHT_INK;
+        return color;
+    }
+
+    private void draw(Canvas canvas, BoardObject object, RectF rect, boolean miniature, Boolean darkPaper) {
         ObjectType type = object.getType();
         canvas.save();
         canvas.rotate(value(object, ROTATION, 0f), rect.centerX(), rect.centerY());
         int color = value(object, COLOR, PURPLE);
-        paint.setColor(color);
+        paint.setColor(isPath(type) ? paperInk(color, darkPaper) : color);
+        int textColor = value(object, TEXT_COLOR, INK);
+        if (type == ObjectType.TEXT) textColor = paperInk(textColor, darkPaper);
         paint.setStyle(Paint.Style.FILL);
         if (isPath(type)) {
             float[] points = points(object);
@@ -135,7 +155,7 @@ final class ObjectScene {
                     break;
                 case TEXT:
                     if (miniature) {
-                        paint.setColor(value(object, TEXT_COLOR, INK));
+                        paint.setColor(textColor);
                         float height = rect.height() * 0.08f;
                         for (int line = 1; line <= 3; line++) {
                             float top = rect.top + line * rect.height() / 5;
@@ -146,7 +166,7 @@ final class ObjectScene {
                     break;
                 default: canvas.drawRoundRect(rect, 8, 8, paint);
             }
-            if (hasText(type) && !miniature) drawText(canvas, object, rect);
+            if (hasText(type) && !miniature) drawText(canvas, object, rect, textColor);
         }
         canvas.restore();
     }
@@ -164,11 +184,11 @@ final class ObjectScene {
         path.lineTo((float) (x - length * Math.cos(angle + 0.5)), (float) (y - length * Math.sin(angle + 0.5)));
     }
 
-    private void drawText(Canvas canvas, BoardObject object, RectF rect) {
+    private void drawText(Canvas canvas, BoardObject object, RectF rect, int textColor) {
         String text = value(object, TEXT, "");
         if (text.isEmpty() || rect.width() <= 4 || rect.height() <= 4) return;
         float padding = Math.min(12, Math.min(rect.width(), rect.height()) / 6);
-        textPaint.setColor(value(object, TEXT_COLOR, INK));
+        textPaint.setColor(textColor);
         textPaint.setTextSize(value(object, FONT_SIZE, 20f));
         StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), textPaint,
                         Math.max(1, (int) (rect.width() - 2 * padding)))

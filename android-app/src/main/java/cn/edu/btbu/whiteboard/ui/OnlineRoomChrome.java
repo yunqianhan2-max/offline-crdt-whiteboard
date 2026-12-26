@@ -1,13 +1,16 @@
 package cn.edu.btbu.whiteboard.ui;
 
 import android.app.AlertDialog;
-import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ProgressBar;
+
+import cn.edu.btbu.whiteboard.R;
 import android.widget.TextView;
 
 import java.util.ArrayList;
@@ -47,7 +50,11 @@ final class OnlineRoomChrome {
     private final String code, self;
     private final UserProfile profile;
     private final TextView title, status, zoom;
+    private final ProgressBar uploadProgress;
+    private Integer uploadPercent;
+    private boolean loadingBackground;
     private final LinearLayout avatars, tools, properties;
+    private final HorizontalScrollView propertyBar;
     private final View undo, redo;
     private Tool tool = Tool.PEN;
     private ObjectType shape = ObjectType.RECTANGLE;
@@ -58,7 +65,7 @@ final class OnlineRoomChrome {
     private SharedRoomObjects.Link objectLink = SharedRoomObjects.Link.CONNECTING;
     private int objectPending, penColor, penWidth, eraserDiameter = 36, noteColor = RoomObjectLayer.NOTE_COLORS[0];
     private int shapeColor = 0xffdad0fb, textColor = ObjectScene.INK;
-    private boolean online, pixel;
+    private boolean online, pixel, failedStatus;
 
     OnlineRoomChrome(LocalBoardActivity activity, LinearLayout header, FrameLayout stage, LinearLayout footer,
                      String code, String self, UserProfile profile, int penColor, int penWidth, Host host) {
@@ -71,33 +78,46 @@ final class OnlineRoomChrome {
         this.host = host;
         ui = new BoardChrome(activity);
         header.setPadding(ui.dp(4), 0, ui.dp(6), 0);
-        header.addView(ui.tool("back", "返回", host::back), size(48, 52));
+        header.addView(ui.tool("back", activity.getString(R.string.back), host::back), size(48, -2));
         LinearLayout label = ui.column();
         label.setGravity(Gravity.CENTER_VERTICAL);
         title = ui.label("", 18, ui.text, true);
         title.setSingleLine();
         title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        title.setOnClickListener(v -> host.rename());
+        title.setMinHeight(ui.dp(48));
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_edit, 0);
+        title.setCompoundDrawablePadding(ui.dp(4));
+        ui.clickable(title, ui.base, 12, host::rename);
         label.addView(title);
         status = ui.label("正在连接", 11, ui.muted, true);
-        status.setSingleLine();
+        status.setMaxLines(2);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        status.setMinHeight(ui.dp(48));
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        status.setOnClickListener(v -> statusDetails());
+        status.setPadding(ui.dp(6), 0, ui.dp(6), 0);
+        ui.clickable(status, ui.base, 10, this::statusDetails);
         label.addView(status);
-        header.addView(label, new LinearLayout.LayoutParams(0, ui.dp(54), 1));
+        uploadProgress = new ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal);
+        uploadProgress.setMax(100);
+        uploadProgress.setVisibility(View.GONE);
+        label.addView(uploadProgress, new LinearLayout.LayoutParams(-1, ui.dp(4)));
+        header.addView(label, new LinearLayout.LayoutParams(0, -2, 1));
         avatars = ui.row();
+        avatars.setMinimumWidth(ui.dp(48));
+        avatars.setGravity(Gravity.CENTER);
         ui.clickable(avatars, ui.card, 14, this::members);
-        header.addView(avatars, new LinearLayout.LayoutParams(-2, ui.dp(48)));
-        header.addView(ui.tool("invite", "邀请", this::members), size(48, 52));
+        header.addView(avatars, new LinearLayout.LayoutParams(-2, -2));
+        header.addView(ui.tool("invite", activity.getString(R.string.invite), this::members), size(48, -2));
         roster(false, Collections.emptyList());
 
         LinearLayout history = ui.row();
         ui.surface(history, ui.card, 14, 3);
-        undo = ui.tool("undo", "撤销", () -> host.history(false));
-        redo = ui.tool("redo", "重做", () -> host.history(true));
-        history.addView(undo, size(48, 48));
-        history.addView(redo, size(48, 48));
+        undo = ui.tool("undo", activity.getString(R.string.undo), () -> host.history(false));
+        redo = ui.tool("redo", activity.getString(R.string.redo), () -> host.history(true));
+        history.addView(undo, size(48, -2));
+        history.addView(redo, size(48, -2));
         FrameLayout.LayoutParams undoLayout = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
         undoLayout.setMarginEnd(ui.dp(10));
         undoLayout.bottomMargin = ui.dp(9);
@@ -115,18 +135,19 @@ final class OnlineRoomChrome {
         ui.surface(properties, ui.card, 16, 2);
         LinearLayout.LayoutParams propertyLayout = new LinearLayout.LayoutParams(-1, -2);
         propertyLayout.bottomMargin = ui.dp(5);
-        footer.addView(properties, propertyLayout);
+        propertyBar = ui.scrollRow(properties);
+        footer.addView(propertyBar, propertyLayout);
         tools = ui.row();
         ui.surface(tools, ui.card, 20, 4);
         tools.setPadding(ui.dp(2), ui.dp(4), ui.dp(2), ui.dp(4));
-        footer.addView(tools, new LinearLayout.LayoutParams(-1, -2));
-        controls("select", "选择", () -> choose(Tool.SELECT));
-        controls("pen", "画笔", () -> choose(Tool.PEN));
-        controls("eraser", "橡皮", () -> choose(Tool.ERASE));
-        controls("note", "便签", () -> choose(Tool.NOTE));
-        controls("shape", "图形", () -> choose(Tool.SHAPE));
-        controls("text", "文字", () -> choose(Tool.TEXT));
-        controls("more", "更多", host::more);
+        footer.addView(ui.scrollRow(tools), new LinearLayout.LayoutParams(-1, -2));
+        controls("select", activity.getString(R.string.select), () -> choose(Tool.SELECT));
+        controls("pen", activity.getString(R.string.pen), () -> choose(Tool.PEN));
+        controls("eraser", activity.getString(R.string.eraser_short), () -> choose(Tool.ERASE));
+        controls("note", activity.getString(R.string.note), () -> choose(Tool.NOTE));
+        controls("shape", activity.getString(R.string.shape), () -> choose(Tool.SHAPE));
+        controls("text", activity.getString(R.string.text_tool), () -> choose(Tool.TEXT));
+        controls("more", activity.getString(R.string.more), host::more);
         updateTool();
         renderStatus();
     }
@@ -134,7 +155,7 @@ final class OnlineRoomChrome {
     boolean night() { return ui.dark; }
     int background() { return ui.base; }
     void title(String name) { title.setText(name); }
-    void zoom(int percent) { zoom.setText(percent + "% ▾"); }
+    void zoom(int percent) { zoom.setText(activity.getString(R.string.zoom_percent_menu, percent)); }
     Tool active() { return tool; }
     ObjectType shape() { return shape; }
     void close() { if (memberSheet != null) memberSheet.close(); }
@@ -166,8 +187,6 @@ final class OnlineRoomChrome {
     void history(boolean hasUndo, boolean hasRedo) {
         undo.setEnabled(hasUndo);
         redo.setEnabled(hasRedo);
-        undo.setAlpha(hasUndo ? 1 : 0.38f);
-        redo.setAlpha(hasRedo ? 1 : 0.38f);
     }
 
     void ink(RoomUiState value) { ink = value; renderStatus(); }
@@ -182,69 +201,106 @@ final class OnlineRoomChrome {
         online = available;
         peers = members;
         avatars.removeAllViews();
-        TextView me = avatar(UserProfile.icon(profile.avatar()), online ? RemoteCursorOverlay.color(self) : ui.muted);
+        TextView me = ui.avatar(UserProfile.icon(profile.avatar()), online ? RemoteCursorOverlay.color(self) : ui.muted);
         avatars.addView(me, size(27, 27));
         for (int i = 0; i < Math.min(peers.size(), 2); i++) {
             var peer = peers.get(i).state();
             LinearLayout.LayoutParams params = size(27, 27);
             params.setMarginStart(ui.dp(-4));
-            avatars.addView(avatar(UserProfile.icon(peer.avatar), RemoteCursorOverlay.color(peer.id)), params);
+            avatars.addView(ui.avatar(UserProfile.icon(peer.avatar), RemoteCursorOverlay.color(peer.id)), params);
         }
         if (peers.size() > 2) {
             TextView extra = ui.label("+" + (peers.size() - 2), 10, ui.accent, true);
             extra.setGravity(Gravity.CENTER);
             avatars.addView(extra, size(19, 27));
         }
-        avatars.setContentDescription(online ? "协作成员，在线 " + (peers.size() + 1) + " 人" : "协作成员");
+        avatars.setContentDescription(online ? activity.getString(R.string.member_roster_online, peers.size() + 1) : activity.getString(R.string.member_roster));
         if (memberSheet != null && memberSheet.showing()) memberSheet.update(online, peers);
     }
 
-    private TextView avatar(String emoji, int color) {
-        TextView view = ui.label(emoji, 14, Color.WHITE, true);
-        view.setGravity(Gravity.CENTER);
-        GradientDrawable circle = ui.rounded(color, 16);
-        circle.setStroke(ui.dp(1), ui.card);
-        view.setBackground(circle);
-        return view;
-    }
 
     private int waiting() { return objectPending + (ink == null ? 0 : ink.pendingCount()); }
 
+    void upload(Integer percent) {
+        uploadPercent = percent;
+        uploadProgress.setVisibility(percent == null ? View.GONE : View.VISIBLE);
+        if (percent != null) {
+            uploadProgress.setIndeterminate(percent < 0);
+            if (percent >= 0) uploadProgress.setProgress(percent);
+        }
+        renderStatus();
+    }
+
+    void background(boolean loading) {
+        loadingBackground = loading;
+        renderStatus();
+    }
+
+    private int failedDrafts() { return ink == null ? 0 : ink.failedDraftCount(); }
+
     private void renderStatus() {
         ConnectionState state = ink == null ? ConnectionState.CONNECTING : ink.connectionState();
-        boolean error = state == ConnectionState.ERROR || objectLink == SharedRoomObjects.Link.ERROR
-                || ink != null && ink.failedDraftCount() > 0;
-        boolean offline = state == ConnectionState.OFFLINE || objectLink == SharedRoomObjects.Link.OFFLINE;
-        boolean unsupported = objectLink == SharedRoomObjects.Link.UNSUPPORTED;
-        int pending = waiting();
+        int color = ui.accent;
         String label;
-        int color;
-        if (error) { label = "同步异常"; color = ui.dark ? 0xffffa4b0 : 0xffa32d49; }
-        else if (offline) {
-            label = ink != null && ink.initialized() ? "离线编辑" : "离线";
-            color = ui.dark ? 0xffffcd80 : 0xff915014;
-        } else if (state == ConnectionState.READY && unsupported) {
-            label = objectPending > 0 ? "对象待同步" : pending == 0 ? "笔迹已同步" : "同步笔迹";
-            color = ui.dark ? 0xffffcd80 : 0xff915014;
-        } else if (state == ConnectionState.READY && objectLink == SharedRoomObjects.Link.READY && pending == 0) {
-            label = "已同步";
-            color = ui.dark ? 0xff8de6b9 : 0xff176b46;
-        } else { label = state == ConnectionState.CONNECTING ? "正在连接" : "正在同步"; color = ui.accent; }
-        status.setText(pending > 0 ? label + " · " + pending + " 项待同步" : label);
+        if (failedDrafts() > 0) {
+            label = activity.getString(R.string.failed_drafts_count, failedDrafts());
+            color = ui.error;
+        } else if (uploadPercent != null) {
+            label = uploadText();
+        } else if (state == ConnectionState.ERROR || objectLink == SharedRoomObjects.Link.ERROR) {
+            label = activity.getString(R.string.sync_error);
+            color = ui.error;
+        } else if (state == ConnectionState.OFFLINE || objectLink == SharedRoomObjects.Link.OFFLINE) {
+            label = waiting() > 0 ? activity.getString(R.string.sync_offline_pending, waiting())
+                    : activity.getString(R.string.room_offline);
+            color = ui.warning;
+        } else if (state == ConnectionState.CONNECTING) {
+            label = activity.getString(R.string.room_connecting);
+        } else if (state == ConnectionState.SYNCING || ink.pendingCount() > 0) {
+            label = activity.getString(R.string.sync_ink);
+        } else if (loadingBackground) {
+            label = activity.getString(R.string.sync_background);
+        } else if (objectLink == SharedRoomObjects.Link.UNSUPPORTED) {
+            label = activity.getString(objectPending > 0 ? R.string.sync_objects_waiting : R.string.sync_ink_done);
+            color = ui.warning;
+        } else if (objectLink != SharedRoomObjects.Link.READY || objectPending > 0) {
+            label = activity.getString(R.string.sync_objects);
+        } else {
+            label = activity.getString(R.string.sync_done);
+            color = ui.success;
+        }
+        if (!label.contentEquals(status.getText())) status.setText(label);
         status.setTextColor(color);
+        boolean failed = failedDrafts() > 0;
+        if (failedStatus != failed) {
+            failedStatus = failed;
+            ui.clickable(status, failed ? ui.errorTint : ui.base, 10, this::statusDetails);
+        }
+    }
+
+    private String uploadText() {
+        return uploadPercent < 0 ? activity.getString(R.string.sync_background_preparing)
+                : activity.getString(R.string.sync_background_upload, uploadPercent);
     }
 
     private void statusDetails() {
-        StringBuilder details = new StringBuilder(status.getText());
-        if (waiting() > 0) details.append("\n已保存到设备，连接恢复后继续上传。");
-        if (objectLink == SharedRoomObjects.Link.UNSUPPORTED) details.append("\n当前服务端尚未提供对象同步。");
-        if (ink != null && ink.failedDraftCount() > 0) details.append("\n有 ").append(ink.failedDraftCount()).append(" 项笔迹需要处理。");
-        if (ink != null && ink.lastErrorMessage() != null && !ink.lastErrorMessage().isEmpty()) {
-            details.append("\n").append(ink.lastErrorMessage());
+        if (failedDrafts() > 0) {
+            activity.showFailedDrafts();
+            return;
         }
-        new AlertDialog.Builder(activity).setTitle("同步详情").setMessage(details)
-                .setPositiveButton("重新连接", (dialog, which) -> host.retry())
-                .setNegativeButton("关闭", null).show();
+        List<String> details = new ArrayList<>();
+        details.add(status.getText().toString());
+        details.add(activity.getString(R.string.sync_tracks, ink == null ? 0 : ink.pendingCount(), objectPending));
+        if (waiting() > 0) details.add(activity.getString(R.string.sync_saved_on_device));
+        if (loadingBackground && uploadPercent == null) details.add(activity.getString(R.string.sync_background));
+        if (objectLink == SharedRoomObjects.Link.UNSUPPORTED) details.add(activity.getString(R.string.sync_unsupported));
+        if (ink != null && ink.lastErrorMessage() != null && !ink.lastErrorMessage().isEmpty()) {
+            details.add(ink.lastErrorMessage());
+        }
+        new AlertDialog.Builder(activity).setTitle(R.string.sync_details)
+                .setMessage(android.text.TextUtils.join("\n", details))
+                .setPositiveButton(R.string.sync_reconnect, (dialog, which) -> host.retry())
+                .setNegativeButton(android.R.string.cancel, null).show();
     }
 
     private void members() {
@@ -255,12 +311,12 @@ final class OnlineRoomChrome {
     }
 
     private void zoomMenu() {
-        new AlertDialog.Builder(activity).setTitle("画布视角")
-                .setItems(new String[]{"放大", "缩小", "恢复 100%"}, (d, index) -> host.zoom(index)).show();
+        new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.canvas_angle))
+                .setItems(new String[]{activity.getString(R.string.zoom_in), activity.getString(R.string.zoom_out), activity.getString(R.string.zoom_reset)}, (d, index) -> host.zoom(index)).show();
     }
 
     private void controls(String icon, String label, Runnable action) {
-        tools.addView(ui.tool(icon, label, action), new LinearLayout.LayoutParams(0, ui.dp(53), 1));
+        tools.addView(ui.tool(icon, label, action), new LinearLayout.LayoutParams(ui.dp(48), -2, 1));
     }
 
     private void updateTool() {
@@ -271,32 +327,31 @@ final class OnlineRoomChrome {
         for (int i = 0; i < tools.getChildCount(); i++) {
             View view = tools.getChildAt(i);
             view.setSelected(i == active);
-            view.setBackgroundTintList(ColorStateList.valueOf(i == active ? ui.tint : ui.card));
         }
         updateProperties();
     }
 
     private void updateProperties() {
         properties.removeAllViews();
-        properties.setVisibility(View.VISIBLE);
+        propertyBar.setVisibility(View.VISIBLE);
         switch (tool) {
             case SELECT:
-                if (selected == null) properties.setVisibility(View.GONE);
+                if (selected == null) propertyBar.setVisibility(View.GONE);
                 else {
                     if (ObjectScene.hasText(selected.getType())
                             && !ObjectScene.value(selected, cn.edu.btbu.whiteboard.core.ObjectProperty.LOCKED, false)) {
-                        action("编辑文字", host::editText);
+                        action(activity.getString(R.string.edit_text), host::editText);
                     }
-                    action("对象操作", host::objectMenu);
+                    action(activity.getString(R.string.object_actions), host::objectMenu);
                 }
                 break;
             case PEN:
                 swatches(PEN_COLORS, penColor, value -> { penColor = value; host.color(value); updateProperties(); });
-                action("线宽 " + penWidth, () -> amounts("线宽", new int[]{2, 4, 6, 10, 16, 22}, host::width));
+                action(activity.getString(R.string.width_value, penWidth), () -> amounts(activity.getString(R.string.pen_width), new int[]{2, 4, 6, 10, 16, 22}, host::width));
                 break;
             case ERASE:
-                action(pixel ? "像素擦除" : "整笔擦除", host::eraserKind);
-                action("直径 " + eraserDiameter, () -> amounts("橡皮直径", new int[]{16, 28, 36, 60, 90}, host::eraserDiameter));
+                action(pixel ? activity.getString(R.string.erase_pixels) : activity.getString(R.string.erase_stroke), host::eraserKind);
+                action(activity.getString(R.string.diameter_value, eraserDiameter), () -> amounts(activity.getString(R.string.eraser_diameter), new int[]{16, 28, 36, 60, 90}, host::eraserDiameter));
                 break;
             case NOTE:
                 swatches(RoomObjectLayer.NOTE_COLORS, noteColor,
@@ -309,9 +364,9 @@ final class OnlineRoomChrome {
                 break;
             case TEXT:
                 swatches(PEN_COLORS, textColor, value -> { textColor = value; host.color(value); updateProperties(); });
-                action("字号", () -> amounts("字号", new int[]{16, 20, 24, 32, 44, 56}, host::width));
+                action(activity.getString(R.string.font_size), () -> amounts(activity.getString(R.string.font_size), new int[]{16, 20, 24, 32, 44, 56}, host::width));
                 break;
-            default: properties.setVisibility(View.GONE);
+            default: propertyBar.setVisibility(View.GONE);
         }
     }
 
@@ -320,18 +375,18 @@ final class OnlineRoomChrome {
                 ObjectType.LINE, ObjectType.ARROW, ObjectType.ELBOW};
         List<String> labels = new ArrayList<>();
         for (ObjectType type : types) labels.add(shapeName(type));
-        new AlertDialog.Builder(activity).setTitle("图形")
+        new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.shape))
                 .setItems(labels.toArray(new String[0]), (dialog, which) -> {
                     shape = types[which];
                     choose(Tool.SHAPE);
                 }).show();
     }
 
-    private static String shapeName(ObjectType type) {
+    private String shapeName(ObjectType type) {
         return switch (type) {
-            case RECTANGLE -> "矩形"; case ELLIPSE -> "圆形"; case TRIANGLE -> "三角形";
-            case DIAMOND -> "菱形"; case LINE -> "直线"; case ARROW -> "箭头"; case ELBOW -> "折线";
-            default -> "图形";
+            case RECTANGLE -> activity.getString(R.string.rectangle); case ELLIPSE -> activity.getString(R.string.ellipse); case TRIANGLE -> activity.getString(R.string.triangle);
+            case DIAMOND -> activity.getString(R.string.diamond); case LINE -> activity.getString(R.string.line); case ARROW -> activity.getString(R.string.arrow); case ELBOW -> activity.getString(R.string.elbow);
+            default -> activity.getString(R.string.shape);
         };
     }
 
@@ -339,7 +394,7 @@ final class OnlineRoomChrome {
         TextView button = ui.action(text, callback);
         button.setTextSize(12);
         button.setPadding(ui.dp(6), 0, ui.dp(6), 0);
-        properties.addView(button, new LinearLayout.LayoutParams(-2, ui.dp(48)));
+        properties.addView(button, new LinearLayout.LayoutParams(-2, -2));
     }
 
     private void swatches(int[] colors, int selected, IntConsumer change) {
@@ -348,7 +403,7 @@ final class OnlineRoomChrome {
         for (int i = 0; i < colors.length; i++) {
             int color = colors[i];
             FrameLayout target = new FrameLayout(activity);
-            target.setContentDescription("颜色 " + (i + 1));
+            target.setContentDescription(activity.getString(R.string.color_number, i + 1));
             target.setSelected(color == selected);
             ui.clickable(target, ui.card, 8, () -> change.accept(color));
             View swatch = new View(activity);
@@ -356,9 +411,9 @@ final class OnlineRoomChrome {
             if (color == selected) background.setStroke(ui.dp(2), ui.accent);
             swatch.setBackground(background);
             target.addView(swatch, new FrameLayout.LayoutParams(ui.dp(23), ui.dp(23), Gravity.CENTER));
-            row.addView(target, new LinearLayout.LayoutParams(0, ui.dp(48), 1));
+            row.addView(target, new LinearLayout.LayoutParams(ui.dp(48), ui.dp(48)));
         }
-        properties.addView(row, new LinearLayout.LayoutParams(0, -2, 1));
+        properties.addView(row, new LinearLayout.LayoutParams(-2, -2));
     }
 
     private void amounts(String title, int[] values, IntConsumer select) {

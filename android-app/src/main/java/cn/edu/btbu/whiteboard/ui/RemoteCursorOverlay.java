@@ -14,6 +14,7 @@ import cn.edu.btbu.whiteboard.core.RoomPresence;
 
 /** Drawn in the same logical coordinates as the active page. */
 final class RemoteCursorOverlay {
+    static final long FADE_AFTER = 3_000;
     private static final int[] COLORS = {0xff6448b7, 0xff177452, 0xff285d9f, 0xff9d4763, 0xff946019, 0xff176d7f};
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
@@ -21,6 +22,8 @@ final class RemoteCursorOverlay {
     private String page;
 
     static int color(String id) { return COLORS[Math.floorMod(id.hashCode(), COLORS.length)]; }
+
+    List<RoomPresenceSession.Member> members() { return members; }
 
     void update(String page, List<RoomPresenceSession.Member> members) {
         this.page = page;
@@ -35,7 +38,11 @@ final class RemoteCursorOverlay {
             if (objects != null) objects.drawPeerSelection(canvas, peer, color(peer.id));
             if (peer.x < 0) continue;
             drawPreview(canvas, peer);
-            drawCursor(canvas, peer, unit);
+            canvas.save();
+            canvas.translate(peer.x, peer.y);
+            canvas.scale(unit, unit);
+            drawCursor(canvas, peer.nickname, color(peer.id), now - member.movedAt() < FADE_AFTER ? 255 : 85);
+            canvas.restore();
         }
     }
 
@@ -61,12 +68,10 @@ final class RemoteCursorOverlay {
         }
     }
 
-    private void drawCursor(Canvas canvas, RoomPresence peer, float unit) {
-        canvas.save();
-        canvas.translate(peer.x, peer.y);
-        canvas.scale(unit, unit);
+    void drawCursor(Canvas canvas, String name, int color, int alpha) {
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(color(peer.id));
+        paint.setColor(color);
+        paint.setAlpha(alpha);
         path.rewind();
         path.moveTo(0, 0);
         path.lineTo(4, 17);
@@ -75,12 +80,11 @@ final class RemoteCursorOverlay {
         path.close();
         canvas.drawPath(path, paint);
         paint.setTextSize(12);
-        String name = peer.nickname;
         if (name.codePointCount(0, name.length()) > 10) name = name.substring(0, name.offsetByCodePoints(0, 10)) + "…";
         float labelWidth = paint.measureText(name);
         canvas.drawRoundRect(9, 13, 23 + labelWidth, 34, 8, 8, paint);
         paint.setColor(Color.WHITE);
+        paint.setAlpha(alpha);
         canvas.drawText(name, 16, 27, paint);
-        canvas.restore();
     }
 }

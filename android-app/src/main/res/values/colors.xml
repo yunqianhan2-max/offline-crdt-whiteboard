@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="workspace">#101827</color>
     <color name="paper">#FFFFFF</color>
     <color name="paper_edge">#426996</color>
     <color name="ink">#101C2C</color>
@@ -9,4 +8,17 @@
     <color name="eraser_trail">#6656AEFF</color>
     <color name="secondary_text">#B4C7DF</color>
     <color name="tool_accent">#56A6FF</color>
+    <color name="board_base">#F7F7FB</color>
+    <color name="board_card">#FFFFFF</color>
+    <color name="board_text">#302B40</color>
+    <color name="board_muted">#625A74</color>
+    <color name="board_accent">#6652B9</color>
+    <color name="board_tint">#EDE7F9</color>
+    <color name="board_edge">#E5DFEF</color>
+    <color name="board_error">#A32D49</color>
+    <color name="board_error_tint">#FBE4EA</color>
+    <color name="board_warning">#915014</color>
+    <color name="board_success">#176B46</color>
+    <color name="board_ripple">#266656B0</color>
+    <color name="board_canvas">#F7F7FB</color>
 </resources>

@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 import cn.edu.btbu.whiteboard.WhiteboardApp;
+import cn.edu.btbu.whiteboard.R;
 import cn.edu.btbu.whiteboard.core.BoardObject;
 import cn.edu.btbu.whiteboard.core.ObjectBoardState;
 import cn.edu.btbu.whiteboard.core.ObjectProperty;
@@ -33,6 +34,11 @@ public final class FreeBoardModel extends AndroidViewModel {
     private final Deque<Change> undo = new ArrayDeque<>();
     private final Deque<Change> redo = new ArrayDeque<>();
     private String id;
+    private java.util.concurrent.Callable<Runnable> failedWork;
+
+    void retry() {
+        if (failedWork != null) run(failedWork);
+    }
 
     public FreeBoardModel(@NonNull Application app) {
         super(app);
@@ -117,6 +123,7 @@ public final class FreeBoardModel extends AndroidViewModel {
 
     private void run(java.util.concurrent.Callable<Runnable> work) {
         if (Boolean.TRUE.equals(busy.getValue())) return;
+        failedWork = null;
         busy.setValue(true);
         error.setValue(null);
         BoardDatabase.WRITE_EXECUTOR.execute(() -> {
@@ -129,7 +136,9 @@ public final class FreeBoardModel extends AndroidViewModel {
             } catch (Exception exception) {
                 Log.w("FreeBoardModel", "Board operation failed", exception);
                 main.post(() -> {
-                    error.setValue(state.getValue() == null ? "无法打开白板，请重试" : "保存失败，请重试");
+                    failedWork = work;
+                    error.setValue(getApplication().getString(state.getValue() == null
+                            ? R.string.free_open_failed : R.string.free_save_failed));
                     busy.setValue(false);
                 });
             }

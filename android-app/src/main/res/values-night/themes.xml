@@ -2,9 +2,9 @@
 <resources>
     <style name="CoBoardTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:colorAccent">#C8B7FF</item>
-        <item name="android:windowBackground">#211F2E</item>
-        <item name="android:statusBarColor">#211F2E</item>
-        <item name="android:navigationBarColor">#211F2E</item>
+        <item name="android:colorAccent">@color/board_accent</item>
+        <item name="android:windowBackground">@color/board_base</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
 </resources>

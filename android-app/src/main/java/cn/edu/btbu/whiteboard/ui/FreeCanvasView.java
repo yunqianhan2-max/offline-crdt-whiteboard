@@ -439,16 +439,22 @@ final class FreeCanvasView extends View {
     }
 
     static Bitmap render(List<BoardObject> objects, RectF area, int width, int height, boolean thumbnail) {
+        return render(objects, area, width, height, thumbnail, false);
+    }
+
+    static Bitmap render(List<BoardObject> objects, RectF area, int width, int height, boolean thumbnail, boolean dark) {
         Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
         Canvas canvas = new Canvas(bitmap);
-        canvas.drawColor(0xfffaf8ff);
+        canvas.drawColor(dark ? 0xff242233 : 0xfffaf8ff);
         if (area.isEmpty()) return bitmap;
         ObjectScene scene = new ObjectScene();
         float inset = thumbnail ? 9 : 24;
         float scale = Math.min((width - inset * 2) / area.width(), (height - inset * 2) / area.height());
         canvas.translate(width / 2f - area.centerX() * scale, height / 2f - area.centerY() * scale);
         canvas.scale(scale, scale);
-        for (BoardObject object : objects) scene.draw(canvas, object, ObjectScene.bounds(object), thumbnail);
+        for (BoardObject object : objects) {
+            scene.drawForPaper(canvas, object, ObjectScene.bounds(object), thumbnail, dark);
+        }
         return bitmap;
     }
 

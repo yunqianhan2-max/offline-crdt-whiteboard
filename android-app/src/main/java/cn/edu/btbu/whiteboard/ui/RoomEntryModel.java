@@ -42,8 +42,8 @@ public final class RoomEntryModel extends ViewModel {
         }
     }
 
-    LiveData<List<RoomEntity>> observeCachedRooms(BoardDatabase database) {
-        return database.boardDao().observeOfflineOpenableRooms();
+    LiveData<List<RoomEntity>> observeKnownRooms(BoardDatabase database) {
+        return database.boardDao().observeKnownRooms();
     }
 
     void openCached(RoomEntity room) {

@@ -8,16 +8,14 @@
         android:name=".WhiteboardApp"
         android:icon="@drawable/ic_whiteboard"
         android:label="@string/app_name"
-        android:theme="@style/WhiteboardTheme">
-        <activity android:name=".ui.ProfileActivity" android:exported="false" />
-        <activity android:name=".ui.FreeBoardActivity" android:exported="false"
-            android:theme="@style/CoBoardTheme" />
+        android:theme="@style/CoBoardTheme">
+        <activity android:name=".ui.ProfileActivity" android:exported="false" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.FreeBoardActivity" android:exported="false" />
         <activity
             android:name=".ui.LocalBoardActivity"
             android:exported="false" />
         <activity
             android:name=".ui.RoomActivity"
-            android:theme="@style/CoBoardTheme"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

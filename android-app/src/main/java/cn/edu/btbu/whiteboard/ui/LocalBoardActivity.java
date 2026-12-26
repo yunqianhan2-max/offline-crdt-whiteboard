@@ -23,12 +23,7 @@ import java.util.concurrent.*;
 import android.widget.Toast;
 
 import androidx.activity.ComponentActivity;
-import androidx.activity.EdgeToEdge;
 import androidx.activity.OnBackPressedCallback;
-import androidx.activity.SystemBarStyle;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
 import androidx.lifecycle.ViewModelProvider;
 
 import cn.edu.btbu.whiteboard.R;
@@ -46,6 +41,9 @@ public final class LocalBoardActivity extends ComponentActivity {
     private float eraserDiameter = 36f;
     private boolean pixel;
     private BoardFiles files;
+    private BoardChrome chrome;
+    private final ExecutorService thumbnails = Executors.newSingleThreadExecutor();
+    private final Runnable hideArrival = () -> this.binding.arrivalBanner.setVisibility(View.GONE);
     private LocalBoardModel board;
     private List<BoardFiles.Page> pages;
     private String selectedPageId;
@@ -92,19 +90,28 @@ public final class LocalBoardActivity extends ComponentActivity {
             return;
         }
 
-        SystemBarStyle bars = online ? SystemBarStyle.auto(Color.TRANSPARENT, Color.TRANSPARENT)
-                : SystemBarStyle.dark(Color.TRANSPARENT);
-        EdgeToEdge.enable(this, bars, bars);
+        chrome = new BoardChrome(this);
         binding = ActivityLocalBoardBinding.inflate(getLayoutInflater());
         setContentView(binding.getRoot());
-
-        ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (view, insets) -> {
-            Insets safe = insets.getInsets(WindowInsetsCompat.Type.systemBars()
-                    | WindowInsetsCompat.Type.displayCutout());
-            view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
-            return insets;
-        });
-        ViewCompat.requestApplyInsets(binding.getRoot());
+        BoardChrome.insets(this, binding.getRoot(), online ? binding.onlineHeader : binding.legacyHeader,
+                online ? binding.onlineFooter : binding.getRoot());
+        binding.pageNumber.setMinWidth(chrome.dp(48));
+        binding.pageNumber.setMinHeight(chrome.dp(48));
+        binding.pageNumber.setPadding(chrome.dp(10), 0, chrome.dp(10), 0);
+        binding.pageNumber.setTextColor(chrome.accent);
+        binding.pageNumber.setElevation(chrome.dp(3));
+        chrome.clickable(binding.pageNumber, chrome.card, 12, this::onlinePages);
+        binding.arrivalBanner.setTextColor(chrome.text);
+        binding.arrivalBanner.setPadding(chrome.dp(12), chrome.dp(8), chrome.dp(12), chrome.dp(8));
+        chrome.surface(binding.arrivalBanner, chrome.tint, 12, 5);
+        if (!online) {
+            chrome.surface(binding.toolPanel, chrome.card, 14, 4);
+            chrome.surface(binding.submitBanner, chrome.card, 12, 3);
+            binding.boardTitle.setMinHeight(chrome.dp(48));
+            binding.boardTitle.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            binding.boardTitle.setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_edit, 0);
+            chrome.clickable(binding.boardTitle, chrome.base, 12, this::rename);
+        }
 
         files = new BoardFiles(app, roomId, online);
         connectedRoom = online;
@@ -126,20 +133,19 @@ public final class LocalBoardActivity extends ComponentActivity {
         binding.boardTitle.setText(files.title());
         binding.roomLabel.setText(getString(R.string.local_board_title, roomCode));
         binding.rename.setOnClickListener(v -> rename());
-        binding.boardTitle.setOnClickListener(v -> rename());
         binding.roomActions.setVisibility(online ? View.VISIBLE : View.GONE);
         binding.roomActions.setOnClickListener(v -> {
             PopupMenu menu = new PopupMenu(this, v);
-            menu.getMenu().add("分享房间码").setOnMenuItemClickListener(item -> {
+            menu.getMenu().add(getString(R.string.share_room_code)).setOnMenuItemClickListener(item -> {
                 RoomActivity.shareRoom(this, roomCode);
                 return true;
             });
-            menu.getMenu().add("添加共享空白页").setOnMenuItemClickListener(item -> binding.addBlankPage.performClick());
-            menu.getMenu().add("修改房间名称").setOnMenuItemClickListener(item -> binding.rename.performClick());
-            menu.getMenu().add("导入图片或 PDF").setOnMenuItemClickListener(item -> binding.addFile.performClick());
-            menu.getMenu().add("导出文件").setOnMenuItemClickListener(item -> {
+            menu.getMenu().add(getString(R.string.add_shared_blank_page)).setOnMenuItemClickListener(item -> binding.addBlankPage.performClick());
+            menu.getMenu().add(getString(R.string.rename_room)).setOnMenuItemClickListener(item -> binding.rename.performClick());
+            menu.getMenu().add(getString(R.string.import_image_pdf)).setOnMenuItemClickListener(item -> binding.addFile.performClick());
+            menu.getMenu().add(getString(R.string.export_file)).setOnMenuItemClickListener(item -> {
                 if (binding.export.isEnabled()) binding.export.performClick();
-                else toast("请等待画布就绪");
+                else toast(getString(R.string.wait_board_ready));
                 return true;
             });
             menu.show();
@@ -166,7 +172,13 @@ public final class LocalBoardActivity extends ComponentActivity {
                         runOnUiThread(() -> {
                             if (previewCleanup.containsKey(view)) {
                                 view.setBoardBackground(image);
+                                if (image != null) {
+                                    view.setAlpha(0.65f);
+                                    view.animate().alpha(1f).setDuration(160).start();
+                                }
                                 view.setTag(page);
+                            } else if (image != null) {
+                                image.recycle();
                             }
                         });
                     } catch (IOException ex) {
@@ -377,16 +389,123 @@ public final class LocalBoardActivity extends ComponentActivity {
 
     void onlinePages() {
         if (!canChangePages()) return;
-        CharSequence[] labels = new CharSequence[pages.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = getString(R.string.board_page, i + 1);
-        new AlertDialog.Builder(this).setTitle(R.string.board_pages)
-                .setSingleChoiceItems(labels, indexOfPage(selectedPageId), (dialog, index) -> {
-                    dialog.dismiss();
-                    if (canChangePages() && index < pages.size()) {
-                        updatePages(pages, pages.get(index).id());
-                        binding.viewport.jumpTo(index);
-                    }
-                }).setNegativeButton(android.R.string.cancel, null).show();
+        List<BoardFiles.Page> choices = new java.util.ArrayList<>(pages);
+        ListView list = new ListView(this);
+        List<Future<?>> requests = new java.util.ArrayList<>();
+        list.setDividerHeight(0);
+        list.setRecyclerListener(view -> {
+            Future<?> request = (Future<?>) view.getTag();
+            if (request != null) {
+                request.cancel(false);
+                requests.remove(request);
+            }
+            view.setTag(null);
+        });
+        list.setAdapter(new BaseAdapter() {
+            private final android.util.LruCache<BoardFiles.Page, Bitmap> cache = new android.util.LruCache<>(30);
+            @Override public int getCount() { return choices.size(); }
+            @Override public BoardFiles.Page getItem(int index) { return choices.get(index); }
+            @Override public long getItemId(int index) { return index; }
+
+            @Override public View getView(int index, View recycled, android.view.ViewGroup parent) {
+                BoardFiles.Page page = getItem(index);
+                LinearLayout row = recycled == null ? pageRow() : (LinearLayout) recycled;
+                ImageView image = (ImageView) row.getChildAt(0);
+                TextView caption = (TextView) row.getChildAt(1);
+                boolean current = page.id().equals(selectedPageId);
+                caption.setText(getString(current ? R.string.current_board_page : R.string.board_page, index + 1));
+                row.setBackground(chrome.rounded(current ? chrome.tint : chrome.card, 12));
+                image.setImageBitmap(cache.get(page));
+                image.setTag(page);
+                if (image.getDrawable() == null) {
+                    Future<?> request = thumbnails.submit(() -> {
+                        try {
+                            Bitmap bitmap = files.thumbnail(page);
+                            if (bitmap != null) runOnUiThread(() -> {
+                                cache.put(page, bitmap);
+                                if (page.equals(image.getTag())) image.setImageBitmap(bitmap);
+                            });
+                        } catch (IOException ex) {
+                            android.util.Log.d("BoardFiles", "Page thumbnail unavailable", ex);
+                        }
+                    });
+                    row.setTag(request);
+                    requests.add(request);
+                }
+                return row;
+            }
+
+            private LinearLayout pageRow() {
+                LinearLayout row = chrome.row();
+                row.setPadding(chrome.dp(12), chrome.dp(6), chrome.dp(12), chrome.dp(6));
+                ImageView preview = new ImageView(LocalBoardActivity.this);
+                preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                preview.setBackground(chrome.rounded(chrome.base, 8));
+                row.addView(preview, new LinearLayout.LayoutParams(chrome.dp(64), chrome.dp(64)));
+                TextView caption = chrome.label("", 16, chrome.text, true);
+                caption.setPadding(chrome.dp(12), 0, 0, 0);
+                row.addView(caption, new LinearLayout.LayoutParams(0, -2, 1));
+                return row;
+            }
+        });
+        list.setSelection(Math.max(indexOfPage(selectedPageId) - 1, 0));
+        LinearLayout sheet = chrome.column();
+        sheet.setPadding(chrome.dp(12), chrome.dp(8), chrome.dp(12), chrome.dp(12));
+        chrome.surface(sheet, chrome.card, 18, 0);
+        LinearLayout heading = chrome.row();
+        heading.addView(chrome.label(getString(R.string.board_pages), 18, chrome.text, true),
+                new LinearLayout.LayoutParams(0, -2, 1));
+        sheet.addView(heading);
+        sheet.addView(list, new LinearLayout.LayoutParams(-1, 0, 1));
+        android.app.Dialog dialog = new android.app.Dialog(this);
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        heading.addView(chrome.action(getString(android.R.string.cancel), dialog::dismiss));
+        dialog.setContentView(sheet);
+        dialog.setOnDismissListener(ignored -> requests.forEach(request -> request.cancel(false)));
+        dialog.show();
+        android.view.Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawableResource(android.R.color.transparent);
+            window.setGravity(android.view.Gravity.BOTTOM);
+            window.setWindowAnimations(R.style.RoomSheetMotion);
+            window.setLayout(-1, Math.min(binding.getRoot().getHeight() * 2 / 3, chrome.dp(520)));
+        }
+        list.setOnItemClickListener((parent, row, index, id) -> {
+            int target = indexOfPage(choices.get(index).id());
+            if (target >= 0 && canChangePages()) {
+                dialog.dismiss();
+                updatePages(pages, pages.get(target).id());
+                binding.viewport.jumpTo(target);
+            }
+        });
+    }
+
+    void showFailedDrafts() {
+        String page = selectedPageId;
+        var repository = WhiteboardApp.from(this).boardRepository();
+        var source = repository.observeFailedDrafts(page);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(R.string.failed_drafts_title)
+                .setMessage(getString(R.string.failed_drafts_loading))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.failed_drafts_clear, null).create();
+        androidx.lifecycle.Observer<List<cn.edu.btbu.whiteboard.data.model.FailedDraft>> observer = drafts -> {
+            List<String> reasons = new java.util.ArrayList<>();
+            for (var draft : drafts) {
+                reasons.add(getString(R.string.failed_draft_reason, reasons.size() + 1, draft.reason(), draft.code()));
+            }
+            dialog.setMessage(reasons.isEmpty() ? getString(R.string.failed_drafts_empty)
+                    : android.text.TextUtils.join("\n", reasons));
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!reasons.isEmpty());
+        };
+        dialog.setOnDismissListener(ignored -> source.removeObserver(observer));
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view ->
+                new AlertDialog.Builder(this).setMessage(R.string.failed_drafts_clear_confirm)
+                        .setNegativeButton(android.R.string.cancel, null)
+                        .setPositiveButton(R.string.failed_drafts_clear, (confirm, which) ->
+                                work(() -> repository.clearFailedDrafts(page))).show());
+        source.observe(this, observer);
     }
 
     private void setMode(boolean browse, boolean erase) {
@@ -394,7 +513,7 @@ public final class LocalBoardActivity extends ComponentActivity {
         binding.viewport.setBrowsing(browse);
         binding.inkView.setEraserEnabled(erase);
         binding.eraser.setChecked(erase);
-        binding.tools.setText(browse ? "浏览 ▾" : erase ? "橡皮 ▾" : "画笔 ▾");
+        binding.tools.setText(browse ? getString(R.string.browse_menu) : erase ? getString(R.string.eraser_menu) : getString(R.string.pen_menu));
         binding.toolPanel.setVisibility(View.GONE);
     }
 
@@ -412,7 +531,7 @@ public final class LocalBoardActivity extends ComponentActivity {
                 sample.setTextColor(Color.luminance(color) > 0.4 ? Color.BLACK : Color.WHITE);
             };
             preview.run();
-            String[] labels = {"红", "绿", "蓝"};
+            String[] labels = {getString(R.string.red), getString(R.string.green), getString(R.string.blue)};
             for (int i = 0; i < rgb.length; i++) {
                 final int channel = i;
                 slider(box, labels[i], 0, 255, rgb[i], value -> {
@@ -420,35 +539,35 @@ public final class LocalBoardActivity extends ComponentActivity {
                     preview.run();
                 });
             }
-            new AlertDialog.Builder(this).setTitle("选择笔色").setView(box)
-                    .setPositiveButton("确定", (d,w) -> {
+            new AlertDialog.Builder(this).setTitle(getString(R.string.choose_pen_color)).setView(box)
+                    .setPositiveButton(getString(android.R.string.ok), (d,w) -> {
                         penColor = Color.rgb(rgb[0], rgb[1], rgb[2]);
                         applyTools();
-                    }).setNegativeButton("取消", null).show();
+                    }).setNegativeButton(getString(android.R.string.cancel), null).show();
         });
         binding.penWidth.setOnClickListener(v -> {
             LinearLayout box = panel();
-            slider(box, "线宽", 1, 100, (int) penWidth, value -> { penWidth = value; applyTools(); });
-            new AlertDialog.Builder(this).setTitle("笔迹粗细").setView(box).setPositiveButton("完成", null).show();
+            slider(box, getString(R.string.pen_width), 1, 100, (int) penWidth, value -> { penWidth = value; applyTools(); });
+            new AlertDialog.Builder(this).setTitle(getString(R.string.ink_width)).setView(box).setPositiveButton(getString(R.string.done), null).show();
         });
         binding.eraserSettings.setOnClickListener(v -> {
             LinearLayout box = panel();
             RadioGroup modes = new RadioGroup(this);
             RadioButton whole = new RadioButton(this), area = new RadioButton(this);
-            whole.setText("笔迹橡皮"); area.setText("像素橡皮");
+            whole.setText(getString(R.string.stroke_eraser)); area.setText(getString(R.string.pixel_eraser));
             modes.addView(whole); modes.addView(area); box.addView(modes);
             modes.check(pixel ? area.getId() : whole.getId());
             modes.setOnCheckedChangeListener((group,id) -> { pixel = id == area.getId(); applyTools(); });
-            slider(box, "橡皮直径", 1, 200, (int) eraserDiameter, value -> { eraserDiameter = value; applyTools(); });
-            new AlertDialog.Builder(this).setTitle("橡皮设置").setView(box)
-                    .setPositiveButton("使用橡皮", (d,w) -> binding.eraser.setChecked(true)).show();
+            slider(box, getString(R.string.eraser_diameter), 1, 200, (int) eraserDiameter, value -> { eraserDiameter = value; applyTools(); });
+            new AlertDialog.Builder(this).setTitle(getString(R.string.eraser_settings)).setView(box)
+                    .setPositiveButton(getString(R.string.use_eraser), (d,w) -> binding.eraser.setChecked(true)).show();
         });
     }
 
     private void applyTools() {
         binding.inkView.setPenStyle(penColor, penWidth);
         binding.inkView.setEraserStyle(pixel, eraserDiameter);
-        binding.penWidth.setText("线宽 " + (int) penWidth);
+        binding.penWidth.setText(getString(R.string.width_value, (int) penWidth));
         if (onlineEditor != null) onlineEditor.paintSettings(penColor, (int) penWidth, pixel, (int) eraserDiameter);
     }
 
@@ -533,8 +652,11 @@ public final class LocalBoardActivity extends ComponentActivity {
             }
             runOnUiThread(() -> {
                 if (getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
-                    Toast.makeText(this, android.text.TextUtils.join("、", names) + " 加入了房间",
-                            Toast.LENGTH_LONG).show();
+                    binding.arrivalBanner.setVisibility(View.VISIBLE);
+                    binding.arrivalBanner.setText(getString(R.string.room_arrival,
+                            android.text.TextUtils.join("、", names)));
+                    binding.arrivalBanner.removeCallbacks(hideArrival);
+                    binding.arrivalBanner.postDelayed(hideArrival, 2000);
                 }
             });
         } catch (Exception ex) {
@@ -547,6 +669,10 @@ public final class LocalBoardActivity extends ComponentActivity {
         if (files != null) files.removePageObserver(pageObserver);
         if (polling != null) polling.cancel(false);
         if (visitPolling != null) visitPolling.cancel(false);
+        if (binding != null) {
+            binding.arrivalBanner.removeCallbacks(hideArrival);
+            hideArrival.run();
+        }
         super.onStop();
     }
 
@@ -556,6 +682,7 @@ public final class LocalBoardActivity extends ComponentActivity {
         previewCleanup.clear();
         worker.shutdown();
         visitWorker.shutdownNow();
+        thumbnails.shutdownNow();
         super.onDestroy();
     }
 
@@ -563,7 +690,7 @@ public final class LocalBoardActivity extends ComponentActivity {
     private void work(FileAction action) {
         worker.execute(() -> {
             try { action.run(); }
-            catch (Exception ex) { toast("操作失败：" + ex.getLocalizedMessage()); }
+            catch (Exception ex) { toast(getString(R.string.file_action_failed, ex.getLocalizedMessage())); }
         });
     }
 
@@ -583,19 +710,22 @@ public final class LocalBoardActivity extends ComponentActivity {
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(100)});
         input.setText(files.title());
         input.selectAll();
-        new AlertDialog.Builder(this).setTitle("画布名称").setView(input)
-                .setPositiveButton("保存", (d,w) -> {
+        new AlertDialog.Builder(this).setTitle(getString(R.string.canvas_name)).setView(input)
+                .setPositiveButton(getString(R.string.save), (d,w) -> {
                     String name = input.getText().toString().trim();
-                    if (name.isEmpty()) { toast("请输入画布名称"); return; }
+                    if (name.isEmpty()) { toast(getString(R.string.canvas_name_required)); return; }
                     work(() -> {
                         files.rename(name);
                         runOnUiThread(this::showTitle);
                     });
-                }).setNegativeButton("取消", null).show();
+                }).setNegativeButton(getString(android.R.string.cancel), null).show();
     }
 
     private void openFile(Uri uri) {
-        if (uri != null) changePages(() -> files.importFile(uri), true);
+        if (uri == null) return;
+        changePages(() -> files.importFile(uri, percent -> runOnUiThread(() -> {
+            if (!isDestroyed() && onlineEditor != null) onlineEditor.upload(percent);
+        })), true);
     }
 
     private boolean canChangePages() {
@@ -629,6 +759,7 @@ public final class LocalBoardActivity extends ComponentActivity {
             selectedPageId = page.id();
             displayedBackground = null;
             loadingBackground = null;
+            if (onlineEditor != null) onlineEditor.background(false);
             binding.inkView.cancelGesture();
             binding.inkView.setBoardBackground(null);
             if (preview != null && page.equals(preview.getTag())) {
@@ -642,6 +773,8 @@ public final class LocalBoardActivity extends ComponentActivity {
         String pageNumber = changingPages ? getString(R.string.adding_board_pages)
                 : getString(R.string.board_page_position, index + 1, pages.size());
         if (!pageNumber.contentEquals(binding.pageNumber.getText())) binding.pageNumber.setText(pageNumber);
+        binding.pageNumber.setEnabled(!changingPages);
+        binding.pageNumber.setContentDescription(getString(R.string.board_page_picker_description, pageNumber));
         binding.viewport.setPages(pages, index);
         binding.addBlankPage.setEnabled(!changingPages);
         binding.addFile.setEnabled(!changingPages);
@@ -650,6 +783,7 @@ public final class LocalBoardActivity extends ComponentActivity {
 
     private void loadPageBackground(BoardFiles.Page page) {
         loadingBackground = page;
+        if (onlineEditor != null && !page.revision().equals("0")) onlineEditor.background(true);
         worker.execute(() -> {
             Bitmap image = null;
             boolean loaded = false;
@@ -669,6 +803,7 @@ public final class LocalBoardActivity extends ComponentActivity {
                     loadingBackground = null;
                     if (success) {
                         displayedBackground = page;
+                        if (onlineEditor != null) onlineEditor.background(false);
                         binding.inkView.setBoardBackground(result);
                         updateBoardControls(board);
                     }
@@ -680,6 +815,7 @@ public final class LocalBoardActivity extends ComponentActivity {
     private void changePages(Callable<BoardFiles.Addition> action, boolean browseResult) {
         if (!canChangePages()) return;
         changingPages = true;
+        if (browseResult && onlineEditor != null) onlineEditor.upload(-1);
         binding.inkView.cancelGesture();
         updatePages(pages, selectedPageId);
         updateBoardControls(board);
@@ -688,12 +824,13 @@ public final class LocalBoardActivity extends ComponentActivity {
             try {
                 addition = action.call();
             } catch (Exception ex) {
-                toast("操作失败：" + ex.getLocalizedMessage());
+                toast(getString(R.string.file_action_failed, ex.getLocalizedMessage()));
             } finally {
                 BoardFiles.Addition result = addition;
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     changingPages = false;
+                    if (onlineEditor != null) onlineEditor.upload(null);
                     updatePages(result == null ? files.cachedPages() : result.pages(),
                             result == null ? selectedPageId : result.firstPageId());
                     if (result != null) {
@@ -708,10 +845,10 @@ public final class LocalBoardActivity extends ComponentActivity {
 
     private void selectExport() {
         String[] formats = {"pdf", "png", "jpg", "pdf"};
-        String[] options = connectedRoom ? new String[]{"当前页 PDF", "当前页 PNG", "当前页 JPG", "房间全部已同步页面 PDF"}
-                : new String[]{"当前页 PDF", "当前页 PNG", "当前页 JPG"};
+        String[] options = connectedRoom ? new String[]{getString(R.string.export_page_pdf), getString(R.string.export_page_png), getString(R.string.export_page_jpg), getString(R.string.export_room_pdf)}
+                : new String[]{getString(R.string.export_page_pdf), getString(R.string.export_page_png), getString(R.string.export_page_jpg)};
         String[] mime = {"application/pdf", "image/png", "image/jpeg", "application/pdf"};
-        new AlertDialog.Builder(this).setTitle("导出画布").setItems(options, (d,i) -> {
+        new AlertDialog.Builder(this).setTitle(getString(R.string.export_canvas)).setItems(options, (d,i) -> {
             boolean wholeRoom = i == 3;
             exportType = formats[i];
             String name = files.title();
@@ -722,7 +859,7 @@ public final class LocalBoardActivity extends ComponentActivity {
             String format = exportType;
             exporting = true;
             updateBoardControls(board);
-            if (wholeRoom) toast("正在准备全部已同步页面");
+            if (wholeRoom) toast(getString(R.string.export_room_preparing));
             work(() -> {
                 try {
                     java.io.File target = java.io.File.createTempFile("board-", "." + format, getCacheDir());
@@ -771,17 +908,17 @@ public final class LocalBoardActivity extends ComponentActivity {
         java.io.File source = preparedExport;
         preparedExport = null;
         work(() -> {
-            if (source == null) throw new IOException("请重新导出画布");
+            if (source == null) throw new IOException(getString(R.string.export_canvas_again));
             try (java.io.FileInputStream input = new java.io.FileInputStream(source);
                  OutputStream out = getContentResolver().openOutputStream(uri, "wt")) {
-                if (out == null) throw new IOException("无法打开目标文件");
+                if (out == null) throw new IOException(getString(R.string.export_target_error));
                 byte[] buffer = new byte[16384];
                 int count;
                 while ((count = input.read(buffer)) != -1) out.write(buffer, 0, count);
             } finally {
                 source.delete();
             }
-            toast("画布已导出");
+            toast(getString(R.string.canvas_exported));
         });
     }
 }

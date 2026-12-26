@@ -76,6 +76,16 @@ public final class FakeBoardDao implements BoardDao {
     }
 
     @Override
+    public LiveData<List<RoomEntity>> observeKnownRooms() {
+        List<RoomEntity> known = new ArrayList<>();
+        for (RoomEntity room : rooms.values()) {
+            if (room.roomCode != null) known.add(copy(room));
+        }
+        known.sort(java.util.Comparator.comparingLong((RoomEntity room) -> room.lastOpenedAt).reversed());
+        return new MutableLiveData<>(known);
+    }
+
+    @Override
     public void setRoomInitialized(String roomId, boolean initialized) {
         maybeFail();
         RoomEntity room = rooms.get(roomId);

@@ -32,6 +32,12 @@ import cn.edu.btbu.whiteboard.WhiteboardApp;
 import cn.edu.btbu.whiteboard.data.db.BoardDatabase;
 import cn.edu.btbu.whiteboard.data.db.RoomEntity;
 import okhttp3.*;
+import okio.Buffer;
+import okio.BufferedSink;
+import okio.ForwardingSink;
+import okio.Okio;
+
+import java.util.function.IntConsumer;
 
 final class BoardFiles {
     private static final int SIDE = 1000;
@@ -210,14 +216,17 @@ final class BoardFiles {
         for (var object : state.getVisibleObjects()) scene.draw(canvas, object, ObjectScene.bounds(object), false);
     }
 
-    Bitmap cachedImage(Page page) throws IOException {
+    private AtomicFile cachedBackground(Page page) {
         if (page.id().equals(room) && (!online && page.revision().equals("0")
                 || online && !page.revision().equals("0")
-                && page.revision().equals(Long.toString(prefs.getLong("revision:" + room, 0))))) {
-            Bitmap legacy = read(legacyImage());
-            if (legacy != null) return legacy;
-        }
-        return page.revision().equals("0") ? null : read(pageImage(page));
+                && page.revision().equals(Long.toString(prefs.getLong("revision:" + room, 0))))
+                && legacyImage().getBaseFile().isFile()) return legacyImage();
+        return page.revision().equals("0") ? null : pageImage(page);
+    }
+
+    Bitmap cachedImage(Page page) throws IOException {
+        AtomicFile image = cachedBackground(page);
+        return image == null ? null : read(image);
     }
 
     Bitmap loadImage(Page page) throws IOException {
@@ -233,7 +242,30 @@ final class BoardFiles {
         }
     }
 
+    Bitmap thumbnail(Page page) throws IOException {
+        AtomicFile cached = cachedBackground(page);
+        if (cached == null) return null;
+        File image = cached.getBaseFile();
+        if (!image.isFile()) {
+            Bitmap fetched = loadImage(page);
+            if (fetched != null) fetched.recycle();
+        }
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(image.getPath(), options);
+        options.inJustDecodeBounds = false;
+        options.inSampleSize = 1;
+        while (Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 320) {
+            options.inSampleSize *= 2;
+        }
+        return BitmapFactory.decodeFile(image.getPath(), options);
+    }
+
     Addition importFile(Uri uri) throws Exception {
+        return importFile(uri, null);
+    }
+
+    Addition importFile(Uri uri, IntConsumer progress) throws Exception {
         File archive = File.createTempFile("board-pages-", ".zip", app.getCacheDir());
         try {
             try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(archive)))) {
@@ -241,7 +273,7 @@ final class BoardFiles {
                 else writePage(zip, 1, image(uri));
                 writeMarker(zip, "complete");
             }
-            return addPages(archive, false);
+            return addPages(archive, false, progress);
         } finally {
             archive.delete();
         }
@@ -254,7 +286,7 @@ final class BoardFiles {
                 writeMarker(zip, "blank");
                 writeMarker(zip, "complete");
             }
-            return addPages(archive, true);
+            return addPages(archive, true, null);
         } finally {
             archive.delete();
         }
@@ -268,13 +300,15 @@ final class BoardFiles {
                 && dao.outboxCount(room) == 0);
     }
 
-    private Addition addPages(File archive, boolean blank) throws Exception {
+    private Addition addPages(File archive, boolean blank, IntConsumer progress) throws Exception {
         String batch = UUID.randomUUID().toString();
         if (online) {
             if (archive.length() > 64L * 1024 * 1024) throw new IOException("导入内容超过 64 MiB，请拆分文件");
             HttpUrl url = canvas(room).addPathSegment("pages").addPathSegment(batch)
                     .addQueryParameter("reuseFirst", Boolean.toString(!blank && canReuseFirst())).build();
-            Request request = new Request.Builder().url(url).post(RequestBody.create(ZIP, archive)).build();
+            RequestBody body = RequestBody.create(ZIP, archive);
+            Request request = new Request.Builder().url(url)
+                    .post(progress == null ? body : trackUpload(body, progress)).build();
             // A whole document can take longer to store than a single background.
             OkHttpClient upload = app.httpClient().newBuilder().writeTimeout(2, TimeUnit.MINUTES)
                     .readTimeout(2, TimeUnit.MINUTES).build();
@@ -298,6 +332,34 @@ final class BoardFiles {
         synchronized (prefs) {
             return addLocalPages(archive, batch, !blank && canReuseFirst(), blank);
         }
+    }
+
+    private static RequestBody trackUpload(RequestBody body, IntConsumer progress) {
+        return new RequestBody() {
+            @Override public MediaType contentType() { return body.contentType(); }
+            @Override public long contentLength() throws IOException { return body.contentLength(); }
+
+            @Override public void writeTo(BufferedSink sink) throws IOException {
+                long total = contentLength();
+                progress.accept(0);
+                BufferedSink tracked = Okio.buffer(new ForwardingSink(sink) {
+                    private long sent;
+                    private int percent;
+
+                    @Override public void write(Buffer source, long byteCount) throws IOException {
+                        super.write(source, byteCount);
+                        sent += byteCount;
+                        int next = (int) (sent * 100 / Math.max(1, total));
+                        if (next != percent) {
+                            percent = next;
+                            progress.accept(percent);
+                        }
+                    }
+                });
+                body.writeTo(tracked);
+                tracked.flush();
+            }
+        };
     }
 
     private void cacheImportedPages(File archive, List<Page> pages, String firstPageId) {

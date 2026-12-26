@@ -40,6 +40,9 @@ public interface BoardDao {
     @Query("SELECT * FROM room WHERE initialized = 1 ORDER BY last_opened_at DESC")
     LiveData<List<RoomEntity>> observeOfflineOpenableRooms();
 
+    @Query("SELECT * FROM room WHERE room_code IS NOT NULL ORDER BY last_opened_at DESC")
+    LiveData<List<RoomEntity>> observeKnownRooms();
+
     @Query("UPDATE room SET initialized = :initialized WHERE room_id = :roomId")
     void setRoomInitialized(String roomId, boolean initialized);
 

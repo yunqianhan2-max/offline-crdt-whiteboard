@@ -1,20 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="WhiteboardTheme" parent="android:style/Theme.Material.NoActionBar">
-        <item name="android:fontFamily">sans-serif</item>
-        <item name="android:colorAccent">@color/tool_accent</item>
-        <item name="android:windowBackground">@color/workspace</item>
-        <item name="android:windowLightStatusBar">false</item>
-        <item name="android:statusBarColor">@android:color/transparent</item>
-    </style>
     <style name="CoBoardTheme" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans-serif</item>
-        <item name="android:colorAccent">#6652B9</item>
-        <item name="android:windowBackground">#F7F7FB</item>
+        <item name="android:colorAccent">@color/board_accent</item>
+        <item name="android:windowBackground">@color/board_base</item>
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowLightNavigationBar">true</item>
-        <item name="android:statusBarColor">#F7F7FB</item>
-        <item name="android:navigationBarColor">#F7F7FB</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
     </style>
     <style name="RoomSheetMotion">
         <item name="android:windowEnterAnimation">@anim/room_sheet_enter</item>

@@ -1,5 +1,7 @@
 package cn.edu.btbu.whiteboard.ui;
 
+import cn.edu.btbu.whiteboard.R;
+
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.text.InputFilter;
@@ -54,7 +56,7 @@ final class OnlineRoomEditor implements OnlineRoomChrome.Host, RoomObjectLayer.H
             }
             @Override public void sync(SharedRoomObjects.Link link, int pending) { chrome.objects(link, pending); }
             @Override public void editFailed() {
-                Toast.makeText(activity, "未能保存对象，请重试", Toast.LENGTH_SHORT).show();
+                Toast.makeText(activity, activity.getString(R.string.object_save_failed), Toast.LENGTH_SHORT).show();
             }
         });
         objects = new RoomObjectLayer(shared, this);
@@ -75,7 +77,7 @@ final class OnlineRoomEditor implements OnlineRoomChrome.Host, RoomObjectLayer.H
         info.topMargin = (int) (8 * activity.getResources().getDisplayMetrics().density);
         binding.submitBanner.setLayoutParams(info);
         binding.submitBanner.setBackgroundColor(chrome.background());
-        binding.submitStatus.setTextColor(chrome.night() ? 0xffffa8ad : 0xffa32d49);
+        binding.submitStatus.setTextColor(activity.getColor(cn.edu.btbu.whiteboard.R.color.board_error));
         binding.viewport.onZoom(chrome::zoom);
         binding.viewport.post(binding.viewport::requestLayout);
         OnlineRoomChrome.Tool initial = browsing ? OnlineRoomChrome.Tool.PAN : OnlineRoomChrome.Tool.PEN;
@@ -86,6 +88,9 @@ final class OnlineRoomEditor implements OnlineRoomChrome.Host, RoomObjectLayer.H
         chrome.choose(initial);
         shared.selectPage(page);
     }
+
+    void upload(Integer percent) { chrome.upload(percent); }
+    void background(boolean loading) { chrome.background(loading); }
 
     void title(String name) { chrome.title(name); }
     void start() { presence.start(); shared.start(); }
@@ -206,29 +211,29 @@ final class OnlineRoomEditor implements OnlineRoomChrome.Host, RoomObjectLayer.H
         boolean locked = ObjectScene.value(selected, ObjectProperty.LOCKED, false);
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
-        item(labels, actions, "复制", objects::copy);
-        item(labels, actions, locked ? "解锁" : "锁定", objects::toggleLock);
+        item(labels, actions, activity.getString(R.string.copy), objects::copy);
+        item(labels, actions, locked ? activity.getString(R.string.unlock) : activity.getString(R.string.lock), objects::toggleLock);
         if (!locked) {
-            item(labels, actions, "创建副本", () -> { objects.copy(); objects.paste(); });
-            item(labels, actions, "置顶", () -> objects.layer(true));
-            item(labels, actions, "置底", () -> objects.layer(false));
-            item(labels, actions, "删除", objects::remove);
+            item(labels, actions, activity.getString(R.string.duplicate), () -> { objects.copy(); objects.paste(); });
+            item(labels, actions, activity.getString(R.string.bring_to_front), () -> objects.layer(true));
+            item(labels, actions, activity.getString(R.string.send_to_back), () -> objects.layer(false));
+            item(labels, actions, activity.getString(R.string.delete), objects::remove);
         }
-        menu("对象操作", labels, actions);
+        menu(activity.getString(R.string.object_actions), labels, actions);
     }
 
     @Override public void more() {
         List<String> labels = new ArrayList<>();
         List<Runnable> actions = new ArrayList<>();
-        item(labels, actions, "平移浏览", () -> chrome.choose(OnlineRoomChrome.Tool.PAN));
-        item(labels, actions, "切换页面", activity::onlinePages);
-        item(labels, actions, "添加共享空白页", () -> binding.addBlankPage.performClick());
-        if (objects.canPaste()) item(labels, actions, "粘贴对象", objects::paste);
-        item(labels, actions, "导入图片或 PDF", () -> binding.addFile.performClick());
-        if (binding.export.isEnabled()) item(labels, actions, "导出文件", () -> binding.export.performClick());
-        item(labels, actions, "重命名白板", this::rename);
-        item(labels, actions, "复制状态摘要", () -> binding.copySummary.performClick());
-        menu("白板工具", labels, actions);
+        item(labels, actions, activity.getString(R.string.pan), () -> chrome.choose(OnlineRoomChrome.Tool.PAN));
+        item(labels, actions, activity.getString(R.string.switch_page), activity::onlinePages);
+        item(labels, actions, activity.getString(R.string.add_shared_blank_page), () -> binding.addBlankPage.performClick());
+        if (objects.canPaste()) item(labels, actions, activity.getString(R.string.paste_object), objects::paste);
+        item(labels, actions, activity.getString(R.string.import_image_pdf), () -> binding.addFile.performClick());
+        if (binding.export.isEnabled()) item(labels, actions, activity.getString(R.string.export_file), () -> binding.export.performClick());
+        item(labels, actions, activity.getString(R.string.rename_board), this::rename);
+        item(labels, actions, activity.getString(R.string.copy_summary), () -> binding.copySummary.performClick());
+        menu(activity.getString(R.string.board_tools), labels, actions);
     }
 
     private static void item(List<String> labels, List<Runnable> actions, String text, Runnable action) {
@@ -249,7 +254,7 @@ final class OnlineRoomEditor implements OnlineRoomChrome.Host, RoomObjectLayer.H
 
     @Override public void text(String initial, String title, Consumer<String> accept) {
         EditText input = new EditText(activity);
-        input.setHint("输入内容");
+        input.setHint(activity.getString(R.string.enter_content));
         input.setMinLines(3);
         input.setGravity(Gravity.TOP | Gravity.START);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(1500)});
@@ -260,8 +265,8 @@ final class OnlineRoomEditor implements OnlineRoomChrome.Host, RoomObjectLayer.H
         wrap.setPadding(padding, 0, padding, 0);
         wrap.addView(input);
         AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(title).setView(wrap)
-                .setPositiveButton("保存", (ignored, which) -> accept.accept(input.getText().toString()))
-                .setNegativeButton("取消", null).create();
+                .setPositiveButton(activity.getString(R.string.save), (ignored, which) -> accept.accept(input.getText().toString()))
+                .setNegativeButton(activity.getString(android.R.string.cancel), null).create();
         input.requestFocus();
         dialog.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
         dialog.show();

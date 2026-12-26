@@ -4,6 +4,8 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 import android.app.Instrumentation;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -25,7 +27,7 @@ public class BoardScreenTest {
     private final Instrumentation instrumentation = InstrumentationRegistry.getInstrumentation();
 
     @Test
-    public void blankBoardAcceptsAllFourCornersOnFirstPortraitLayout() {
+    public void paperFitsPortraitAndItsSizeStaysStableWhenFirstBackgroundLoads() {
         instrumentation.runOnMainSync(() -> {
             BoardViewport viewport = new BoardViewport(instrumentation.getTargetContext(), null);
             LocalInkView editor = new LocalInkView(viewport.getContext(), null);
@@ -40,16 +42,39 @@ public class BoardScreenTest {
             viewport.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(700, View.MeasureSpec.EXACTLY));
             viewport.layout(0, 0, 400, 700);
-            assertEquals(700, editor.getWidth());
-            assertEquals(700, editor.getHeight());
-            assertEquals(-150f, editor.getX(), 0.01f);
+            assertEquals(400, editor.getWidth());
+            assertEquals(400, editor.getHeight());
+            assertEquals(0f, editor.getX(), 0.01f);
+            assertEquals(150f, editor.getY(), 0.01f);
             for (int x : new int[]{2, 398}) {
-                for (int y : new int[]{2, 698}) {
+                for (int y : new int[]{152, 548}) {
                     send(viewport, MotionEvent.ACTION_DOWN, x, y);
                     send(viewport, MotionEvent.ACTION_UP, x, y);
                 }
             }
             assertEquals(4, strokes.size());
+
+            viewport.setPages(Collections.singletonList(new BoardFiles.Page("1", "1")), 0);
+            viewport.measure(View.MeasureSpec.makeMeasureSpec(400, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(700, View.MeasureSpec.EXACTLY));
+            viewport.layout(0, 0, 400, 700);
+            assertEquals(400, editor.getWidth());
+            assertEquals(150f, editor.getY(), 0.01f);
+
+            Bitmap idle = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888);
+            Bitmap beforePinch = Bitmap.createBitmap(400, 400, Bitmap.Config.ARGB_8888);
+            try {
+                editor.draw(new Canvas(idle));
+                send(viewport, MotionEvent.ACTION_DOWN, 100, 300);
+                send(viewport, MotionEvent.ACTION_MOVE, 200, 330);
+                editor.draw(new Canvas(beforePinch));
+                assertTrue("The first contact must not draw during the pinch grace period", idle.sameAs(beforePinch));
+                send(viewport, MotionEvent.ACTION_CANCEL, 200, 330);
+                assertEquals(4, strokes.size());
+            } finally {
+                idle.recycle();
+                beforePinch.recycle();
+            }
         });
     }
 

@@ -31,7 +31,7 @@ final class RoomPresenceSession {
     private static final long HEARTBEAT = 3_000;
     private static final long FRAME_INTERVAL = 50;
 
-    record Member(RoomPresence state, long receivedAt) {}
+    record Member(RoomPresence state, long receivedAt, long movedAt) {}
 
     final String self = UUID.randomUUID().toString();
     private final String nickname;
@@ -147,7 +147,13 @@ final class RoomPresenceSession {
                     } else {
                         try {
                             RoomPresence peer = RoomPresence.decode(text);
-                            if (!self.equals(peer.id)) peers.put(peer.id, new Member(peer, SystemClock.elapsedRealtime()));
+                            if (!self.equals(peer.id)) {
+                                long now = SystemClock.elapsedRealtime();
+                                Member old = peers.get(peer.id);
+                                boolean stationary = old != null && old.state().pageId.equals(peer.pageId)
+                                        && old.state().x == peer.x && old.state().y == peer.y;
+                                peers.put(peer.id, new Member(peer, now, stationary ? old.movedAt() : now));
+                            }
                         } catch (IllegalArgumentException ignored) { return; }
                     }
                     publish();

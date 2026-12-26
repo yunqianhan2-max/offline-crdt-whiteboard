@@ -28,7 +28,9 @@ public final class BoardViewport extends FrameLayout {
     private float zoom = 1f;
     private float offsetX, offsetY;
     private float lastX, lastY, lastSpan;
-    private boolean browsing, navigating, moved;
+    private boolean browsing, navigating, moved, drawing;
+    private final List<MotionEvent> deferred = new ArrayList<>();
+    private final Runnable beginDrawing = this::flushDrawing;
     private int pendingJump = -1;
     private java.util.function.IntConsumer zoomListener;
 
@@ -90,10 +92,7 @@ public final class BoardViewport extends FrameLayout {
     }
 
     private int baseSide(int width, int height) {
-        if (pages.size() == 1 && pages.get(0).revision().equals("0")) {
-            return Math.max(width, height);
-        }
-        return width;
+        return Math.min(width, height);
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
@@ -184,29 +183,43 @@ public final class BoardViewport extends FrameLayout {
         if (pages.isEmpty()) return super.dispatchTouchEvent(event);
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            clearDeferredDrawing();
+            drawing = false;
             navigating = browsing;
             moved = false;
             remember(event, -1);
             if (!navigating) {
-                int hit = pageAt(offsetY + event.getY());
-                if (hit != active) listener.select(hit);
-                if (hit == active) super.dispatchTouchEvent(event);
+                deferred.add(MotionEvent.obtain(event));
+                if (event.getToolType(0) != MotionEvent.TOOL_TYPE_STYLUS
+                        && event.getToolType(0) != MotionEvent.TOOL_TYPE_ERASER) postDelayed(beginDrawing, 35);
+                else flushDrawing();
             }
             return true;
         }
         if (action == MotionEvent.ACTION_POINTER_DOWN) {
-            if (!navigating) {
+            clearDeferredDrawing();
+            if (drawing) {
                 MotionEvent cancel = MotionEvent.obtain(event);
                 cancel.setAction(MotionEvent.ACTION_CANCEL);
                 super.dispatchTouchEvent(cancel);
                 cancel.recycle();
+                drawing = false;
             }
             navigating = true;
             remember(event, -1);
             return true;
         }
         if (!navigating) {
-            super.dispatchTouchEvent(event);
+            if (!deferred.isEmpty()) {
+                if (action == MotionEvent.ACTION_CANCEL) clearDeferredDrawing();
+                else {
+                    deferred.add(MotionEvent.obtain(event));
+                    if (action == MotionEvent.ACTION_UP) flushDrawing();
+                }
+            } else if (drawing) {
+                super.dispatchTouchEvent(event);
+            }
+            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) drawing = false;
             return true;
         }
         if (action == MotionEvent.ACTION_MOVE) {
@@ -222,6 +235,31 @@ public final class BoardViewport extends FrameLayout {
             if (index != active) listener.select(index);
         }
         return true;
+    }
+
+    private void flushDrawing() {
+        if (deferred.isEmpty()) return;
+        MotionEvent down = deferred.get(0);
+        int hit = pageAt(offsetY + down.getY());
+        if (hit != active) listener.select(hit);
+        else {
+            drawing = super.dispatchTouchEvent(down);
+            if (drawing) {
+                for (int i = 1; i < deferred.size(); i++) super.dispatchTouchEvent(deferred.get(i));
+            }
+        }
+        clearDeferredDrawing();
+    }
+
+    private void clearDeferredDrawing() {
+        removeCallbacks(beginDrawing);
+        for (MotionEvent event : deferred) event.recycle();
+        deferred.clear();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        clearDeferredDrawing();
+        super.onDetachedFromWindow();
     }
 
     private int pageAt(float y, float stride) {
