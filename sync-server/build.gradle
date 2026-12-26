@@ -6,9 +6,13 @@ plugins {
 group = 'cn.edu.btbu.whiteboard'
 version = '0.1.0-SNAPSHOT'
 
+java {
+    toolchain.languageVersion = JavaLanguageVersion.of(21)
+}
+
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
-    options.release = 17
+    options.release = 21
 }
 
 dependencies {

@@ -1,0 +1,1 @@
+ALTER TABLE room ADD COLUMN access_token VARCHAR(43) CHARACTER SET ascii COLLATE ascii_bin NULL;

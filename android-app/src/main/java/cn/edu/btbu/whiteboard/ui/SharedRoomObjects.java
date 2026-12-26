@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.UUID;
 
 import cn.edu.btbu.whiteboard.WhiteboardApp;
+import cn.edu.btbu.whiteboard.sync.RoomAccess;
 import cn.edu.btbu.whiteboard.core.ObjectBoardState;
 import cn.edu.btbu.whiteboard.data.FreeBoardRepository;
 import cn.edu.btbu.whiteboard.data.FreeBoardRepository.Edit;
@@ -38,6 +39,7 @@ final class SharedRoomObjects {
 
     private static final MediaType JSON = MediaType.get("application/json");
     private final WhiteboardApp app;
+    private final String room;
     private final FreeBoardRepository repo;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Listener listener;
@@ -50,8 +52,9 @@ final class SharedRoomObjects {
     private Link link = Link.CONNECTING;
     private Call call;
 
-    SharedRoomObjects(WhiteboardApp app, Listener listener) {
+    SharedRoomObjects(WhiteboardApp app, String room, Listener listener) {
         this.app = app;
+        this.room = room;
         this.listener = listener;
         repo = new FreeBoardRepository(app.database());
         baseUrl = HttpUrl.get(app.serverBaseUrl());
@@ -71,7 +74,7 @@ final class SharedRoomObjects {
         BoardDatabase.WRITE_EXECUTOR.execute(() -> {
             try {
                 repo.openShared(active);
-                ObjectBoardState state = repo.load(active);
+                ObjectBoardState state = repo.loadShared(active);
                 int count = repo.sharedPending(active);
                 main.post(() -> {
                     if (!current(requestEpoch)) return;
@@ -170,7 +173,7 @@ final class SharedRoomObjects {
                 body.put("operations", outgoing);
                 HttpUrl url = baseUrl.newBuilder().addPathSegments("api/rooms")
                         .addPathSegment(target).addPathSegments("objects/exchange").build();
-                Request request = new Request.Builder().url(url)
+                Request request = RoomAccess.scope(new Request.Builder(), room).url(url)
                         .post(RequestBody.create(JSON, body.toString())).build();
                 long lastUploaded = uploaded;
                 main.post(() -> dispatch(requestEpoch, request, active, tx.cursor(), lastUploaded));
@@ -234,13 +237,13 @@ final class SharedRoomObjects {
         if (next == Link.READY) {
             retry = 0;
             pending = count;
-            delay = more || pending > 0 || eager ? 0 : 1200;
+            delay = more || pending > 0 || eager ? 0 : -1;
             if (state != null) listener.objects(state);
         } else {
             delay = next == Link.UNSUPPORTED ? 30_000 : (1000L << Math.min(5, retry++));
         }
         setLink(next);
-        if (visible) main.postDelayed(wake, delay);
+        if (visible && delay >= 0) main.postDelayed(wake, delay);
     }
 
     private boolean current(int token) { return !closed && token == epoch; }

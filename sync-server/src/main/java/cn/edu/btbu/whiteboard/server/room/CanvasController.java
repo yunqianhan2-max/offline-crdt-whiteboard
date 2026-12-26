@@ -8,6 +8,7 @@ import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.springframework.context.annotation.Profile;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -19,11 +20,15 @@ import org.springframework.web.server.ResponseStatusException;
 @Profile("!dev-echo")
 @RequestMapping("/api/rooms/{roomId}/canvas")
 public class CanvasController {
+    private static final long MAX_IMPORT_BYTES = 64L * 1024 * 1024;
+    private static final int MAX_IMPORT_PAGES = 256;
     private final JdbcTemplate jdbc;
+    private final ApplicationEventPublisher events;
     private final cn.edu.btbu.whiteboard.server.store.BoardStore boards;
 
-    public CanvasController(JdbcTemplate jdbc, cn.edu.btbu.whiteboard.server.store.BoardStore boards) {
+    public CanvasController(JdbcTemplate jdbc, cn.edu.btbu.whiteboard.server.store.BoardStore boards, ApplicationEventPublisher events) {
         this.jdbc = jdbc;
+        this.events = events;
         this.boards = boards;
     }
 
@@ -76,6 +81,7 @@ public class CanvasController {
         boolean useRoot = reuseFirst && position == 0 && root.revision() == 0 && root.counter() == 0;
         long firstId = 0;
         int entryCount = 0;
+        long expanded = 0;
         boolean blank = false;
         boolean complete = false;
         try (ZipInputStream archive = new ZipInputStream(body)) {
@@ -95,6 +101,10 @@ public class CanvasController {
                 } else {
                     throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
                 }
+                if (png != null) expanded += png.length;
+                if (expanded > MAX_IMPORT_BYTES || entryCount == MAX_IMPORT_PAGES) {
+                    throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
+                }
                 long pageId;
                 if (useRoot && firstId == 0 && png != null) {
                     pageId = roomId;
@@ -112,6 +122,7 @@ public class CanvasController {
         }
         if (!complete) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         jdbc.update("INSERT INTO canvas_page_batch (room_id, batch_id, first_page_id) VALUES (?, ?, ?)", roomId, batch, firstId);
+        events.publishEvent(new RoomChange(roomId, RoomChange.Kind.PAGES_CHANGED));
         return new Pages(Long.toString(firstId), pages(roomId));
     }
 
@@ -121,6 +132,7 @@ public class CanvasController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         }
         requireRoom(jdbc.update("UPDATE room SET canvas_name=? WHERE room_id=?", rename.name().trim(), roomId));
+        events.publishEvent(new RoomChange(roomId, RoomChange.Kind.ROOM_META_CHANGED));
     }
 
     @GetMapping(value="/background/{revision}", produces="image/png")
@@ -134,12 +146,13 @@ public class CanvasController {
     @PutMapping(value="/background", consumes="image/png")
     public void replaceBackground(@PathVariable("roomId") long roomId, InputStream body) throws IOException {
         saveBackground(roomId, readPng(body));
+        events.publishEvent(new RoomChange(roomId, RoomChange.Kind.PAGES_CHANGED));
     }
 
     private static byte[] readPng(InputStream body) throws IOException {
         int limit = 5 * 1024 * 1024;
         byte[] png = body.readNBytes(limit + 1);
-        if (png.length > limit) throw new ResponseStatusException(HttpStatus.PAYLOAD_TOO_LARGE);
+        if (png.length > limit) throw new ResponseStatusException(HttpStatus.CONTENT_TOO_LARGE);
         if (png.length < 33) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
         ByteBuffer header = ByteBuffer.wrap(png);
         if (header.getLong() != 0x89504e470d0a1a0aL || header.getInt() != 13 || header.getInt() != 0x49484452

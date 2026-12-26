@@ -15,12 +15,14 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
+import java.util.function.Supplier;
 
+import cn.edu.btbu.whiteboard.data.db.AckReceiptEntity;
 import cn.edu.btbu.whiteboard.data.db.BoardDao;
+import cn.edu.btbu.whiteboard.data.db.BoardDatabase;
 import cn.edu.btbu.whiteboard.data.db.DeviceMetaEntity;
 import cn.edu.btbu.whiteboard.data.db.FailedDraftEntity;
 import cn.edu.btbu.whiteboard.data.db.OutboxEntity;
@@ -41,10 +43,13 @@ import cn.edu.btbu.whiteboard.data.model.RejectResult;
 import cn.edu.btbu.whiteboard.data.model.RoomSnapshot;
 import cn.edu.btbu.whiteboard.data.model.RoomUiState;
 import cn.edu.btbu.whiteboard.data.model.Stroke;
+import cn.edu.btbu.whiteboard.data.model.StrokePoint;
 import cn.edu.btbu.whiteboard.data.model.SubmitResult;
+import cn.edu.btbu.whiteboard.sync.ProtocolCodec;
+import cn.edu.btbu.whiteboard.sync.ProtocolException;
 
 /**
- * 张12 起 · Room 真实实现：把 {@link BoardRepository} 落在 SQLite 上。
+ * Room 真实实现：把 {@link BoardRepository} 落在 SQLite 上。
  *
  * <p>核心约束（方案 p7，三条事务边界）：</p>
  * <ol>
@@ -80,7 +85,9 @@ public final class RoomBoardRepository implements BoardRepository {
     private final Map<String, MutableLiveData<List<FailedDraft>>> drafts = new ConcurrentHashMap<>();
     private final Map<String, AtomicLong> revisions = new ConcurrentHashMap<>();
 
-    private final Object lock = new Object();
+    private final Set<String> migratedRooms = new HashSet<>();
+    private final Map<String, RoomUiState> latestRoomStates = new ConcurrentHashMap<>();
+    private final Object stateLock = new Object();
     private volatile String deviceId;
     private volatile String openRoomId;
     private volatile ConnectionState connectionState = ConnectionState.OFFLINE;
@@ -96,7 +103,7 @@ public final class RoomBoardRepository implements BoardRepository {
                                TransactionRunner transactions,
                                PayloadHashFunction payloadHashFunction,
                                Executor callbackExecutor) {
-        this(dao, transactions, payloadHashFunction, callbackExecutor, defaultIo());
+        this(dao, transactions, payloadHashFunction, callbackExecutor, BoardDatabase.WRITE_EXECUTOR);
     }
 
     /** 包内可见：测试可注入同步执行器，让“写—读—推”在调用线程上完成，便于断言。 */
@@ -112,12 +119,8 @@ public final class RoomBoardRepository implements BoardRepository {
         this.io = io;
     }
 
-    private static ExecutorService defaultIo() {
-        return Executors.newSingleThreadExecutor(runnable -> {
-            Thread thread = new Thread(runnable, "board-repo-room");
-            thread.setDaemon(true);
-            return thread;
-        });
+    private <T> T onWriter(Supplier<T> action) {
+        return io == BoardDatabase.WRITE_EXECUTOR ? BoardDatabase.onWriter(action) : action.get();
     }
 
     // ---------------------------------------------------------------- 设备
@@ -126,7 +129,7 @@ public final class RoomBoardRepository implements BoardRepository {
      * 本安装实例的 deviceId。
      *
      * <p>首次调用会在事务里生成随机 UUID 并写入 device_meta（方案 p4）。
-     * 因为会读库，<b>请在后台线程首次调用</b>（张14 的 Application 启动流程就是这么做的）。</p>
+     * 因为会读库，<b>请在后台线程首次调用</b>。</p>
      */
     @Override
     public String deviceId() {
@@ -134,12 +137,10 @@ public final class RoomBoardRepository implements BoardRepository {
         if (cached != null) {
             return cached;
         }
-        synchronized (lock) {
-            if (deviceId == null) {
-                ensureDeviceMeta();
-            }
+        return onWriter(() -> {
+            if (deviceId == null) ensureDeviceMeta();
             return deviceId;
-        }
+        });
     }
 
     private DeviceMetaEntity ensureDeviceMeta() {
@@ -197,7 +198,9 @@ public final class RoomBoardRepository implements BoardRepository {
         if (roomId == null || roomId.isEmpty()) {
             throw new IllegalArgumentException("roomId 不能为空");
         }
-        openRoomId = roomId;
+        synchronized (stateLock) {
+            openRoomId = roomId;
+        }
         io.execute(() -> {
             ensureDeviceMeta();
             transactions.run(() -> {
@@ -208,13 +211,24 @@ public final class RoomBoardRepository implements BoardRepository {
                     dao.touchRoom(roomId, System.currentTimeMillis());
                 }
             });
+            if (!migratedRooms.contains(roomId)) {
+                transactions.run(() -> migrateLegacyOutbox(roomId));
+                migratedRooms.add(roomId);
+            }
             refresh(roomId);
         });
     }
 
     @Override
     public void closeRoom() {
-        openRoomId = null;
+        closeRoom(openRoomId);
+    }
+
+    @Override
+    public void closeRoom(String roomId) {
+        synchronized (stateLock) {
+            if (roomId != null && roomId.equals(openRoomId)) openRoomId = null;
+        }
     }
 
     // ------------------------------------------------------------ 提交本地动作
@@ -247,19 +261,27 @@ public final class RoomBoardRepository implements BoardRepository {
                 }
                 if (dao.strokeCount(roomId) + outboxAddCount(roomId) >= BoardLimits.MAX_ROOM_STROKES) {
                     result.set(SubmitResult.rejected(SubmitResult.Status.CAPACITY_EXCEEDED,
-                            "房间已满（" + BoardLimits.MAX_ROOM_STROKES + " 笔）"));
+                            "房间已满（" + BoardLimits.MAX_ROOM_STROKES + " 笔），请新建页面继续"));
                     return;
                 }
                 DeviceMetaEntity meta = requireMeta();
                 long counter = meta.maxSeenCounter + 1L;
-                dao.updateMaxSeenCounter(meta.deviceId, counter);
                 String opId = BoardLimits.opId(meta.deviceId, counter);
                 // 协议要求：strokeId 是每一笔独立的随机 UUID，与 opId 不同（见 docs/fixtures/add-stroke.json）。
                 // crdt-core 的 BoardIds.uuid 会校验它；写成 "设备:计数" 会被服务端整条拒收。
                 String strokeId = UUID.randomUUID().toString();
+                List<StrokePoint> points = new ArrayList<>(stroke.points().size());
+                for (StrokePoint point : stroke.points()) {
+                    points.add(CanonicalUpdateHasher.wirePoint(point));
+                }
                 Stroke built = new Stroke(strokeId, meta.deviceId, counter,
-                        stroke.color(), stroke.width(), stroke.points());
+                        stroke.color(), stroke.width(), points);
                 BoardUpdate update = BoardUpdate.add(roomId, opId, counter, built, null);
+                if (tooLarge(update)) {
+                    result.set(updateTooLarge());
+                    return;
+                }
+                dao.updateMaxSeenCounter(meta.deviceId, counter);
                 update = update.withPayloadHash(payloadHashFunction.hash(update));
                 dao.upsertOutbox(OutboxEntity.from(update, System.currentTimeMillis()));
                 result.set(SubmitResult.savedLocally(
@@ -297,27 +319,40 @@ public final class RoomBoardRepository implements BoardRepository {
                     return;
                 }
                 Set<String> merged = new HashSet<>(tombstoneIds(roomId));
+                for (OutboxEntity entity : dao.outbox(roomId)) {
+                    if (OpType.ERASE.wireName().equals(entity.type)) {
+                        merged.addAll(entity.toBoardUpdate().erasedStrokeIds());
+                    }
+                }
                 merged.addAll(ids);
                 if (merged.size() > BoardLimits.MAX_ROOM_TOMBSTONES) {
                     result.set(SubmitResult.rejected(SubmitResult.Status.CAPACITY_EXCEEDED,
-                            "墓碑数将超过上限（" + BoardLimits.MAX_ROOM_TOMBSTONES + " 个编号）"));
+                            "墓碑数将超过上限（" + BoardLimits.MAX_ROOM_TOMBSTONES + " 个编号），请新建页面继续"));
                     return;
                 }
                 DeviceMetaEntity meta = requireMeta();
                 List<String> all = new ArrayList<>(ids);
                 List<String> opIds = new ArrayList<>();
                 List<Long> counters = new ArrayList<>();
+                List<OutboxEntity> entries = new ArrayList<>();
+                long counter = meta.maxSeenCounter;
+                long now = System.currentTimeMillis();
                 for (int start = 0; start < all.size(); start += BoardLimits.MAX_ERASE_IDS_PER_OP) {
                     int end = Math.min(start + BoardLimits.MAX_ERASE_IDS_PER_OP, all.size());
-                    long counter = ++meta.maxSeenCounter;
-                    dao.updateMaxSeenCounter(meta.deviceId, counter);
+                    counter = Math.addExact(counter, 1L);
                     String opId = BoardLimits.opId(meta.deviceId, counter);
                     BoardUpdate update = BoardUpdate.erase(roomId, opId, counter, all.subList(start, end), null);
+                    if (tooLarge(update)) {
+                        result.set(updateTooLarge());
+                        return;
+                    }
                     update = update.withPayloadHash(payloadHashFunction.hash(update));
-                    dao.upsertOutbox(OutboxEntity.from(update, System.currentTimeMillis()));
+                    entries.add(OutboxEntity.from(update, now));
                     opIds.add(opId);
                     counters.add(counter);
                 }
+                for (OutboxEntity entry : entries) dao.upsertOutbox(entry);
+                dao.updateMaxSeenCounter(meta.deviceId, counter);
                 result.set(SubmitResult.savedLocally(opIds, counters));
             });
         } catch (RuntimeException e) {
@@ -327,10 +362,27 @@ public final class RoomBoardRepository implements BoardRepository {
         return result.get();
     }
 
+    private static boolean tooLarge(BoardUpdate update) {
+        try {
+            return ProtocolCodec.encodeUpdate(update).getBytes(StandardCharsets.UTF_8).length
+                    > BoardLimits.MAX_UPDATE_BYTES;
+        } catch (ProtocolException invalid) {
+            throw new IllegalArgumentException(invalid);
+        }
+    }
+
+    private static SubmitResult updateTooLarge() {
+        return SubmitResult.rejected(SubmitResult.Status.TOO_LARGE, "单条操作超过 64 KiB");
+    }
+
     // ------------------------------------------------------------ 合并远端状态
 
     @Override
     public ApplyResult mergeRemoteUpdate(BoardUpdate update) {
+        return onWriter(() -> doMergeRemoteUpdate(update));
+    }
+
+    private ApplyResult doMergeRemoteUpdate(BoardUpdate update) {
         if (update == null) {
             return ApplyResult.INVALID;
         }
@@ -358,12 +410,12 @@ public final class RoomBoardRepository implements BoardRepository {
                     }
                     dao.upsertStroke(StrokeEntity.from(update.roomId(), stroke, System.currentTimeMillis()));
                 } else {
-                    List<String> fresh = new ArrayList<>();
-                    for (String id : update.erasedStrokeIds()) {
-                        if (dao.findTombstone(update.roomId(), id) == null) {
-                            fresh.add(id);
-                        }
+                    Set<String> fresh = new LinkedHashSet<>(update.erasedStrokeIds());
+                    if (fresh.size() > BoardLimits.MAX_ERASE_IDS_PER_OP) {
+                        result.set(ApplyResult.INVALID);
+                        return;
                     }
+                    fresh.removeAll(dao.findTombstoneIds(update.roomId(), new ArrayList<>(fresh)));
                     if (fresh.isEmpty()) {
                         result.set(ApplyResult.DUPLICATE);
                         return;
@@ -390,6 +442,10 @@ public final class RoomBoardRepository implements BoardRepository {
 
     @Override
     public ApplyResult applySnapshot(RoomSnapshot snapshot) {
+        return onWriter(() -> doApplySnapshot(snapshot));
+    }
+
+    private ApplyResult doApplySnapshot(RoomSnapshot snapshot) {
         if (snapshot == null || snapshot.roomId() == null || snapshot.roomId().isEmpty()) {
             return ApplyResult.INVALID;
         }
@@ -433,15 +489,23 @@ public final class RoomBoardRepository implements BoardRepository {
 
     @Override
     public AckResult handleAck(AckMessage ack) {
+        return onWriter(() -> doHandleAck(ack));
+    }
+
+    private AckResult doHandleAck(AckMessage ack) {
         if (ack == null) {
             return AckResult.NOT_PENDING;
         }
         AtomicReference<AckResult> result = new AtomicReference<>(AckResult.NOT_PENDING);
         try {
             transactions.run(() -> {
+                if (dao.findRoom(ack.roomId()) == null) {
+                    result.set(AckResult.ROOM_MISMATCH);
+                    return;
+                }
                 OutboxEntity pending = dao.findOutbox(ack.roomId(), ack.opId());
                 if (pending == null) {
-                    result.set(AckResult.DUPLICATE);
+                    if (dao.isConfirmed(ack.roomId(), ack.opId())) result.set(AckResult.DUPLICATE);
                     return;
                 }
                 BoardUpdate update = pending.toBoardUpdate();
@@ -456,18 +520,23 @@ public final class RoomBoardRepository implements BoardRepository {
                     }
                     dao.insertTombstones(entities);
                 }
+                dao.saveAckReceipt(new AckReceiptEntity(ack.roomId(), ack.opId()));
                 dao.deleteOutbox(ack.roomId(), ack.opId());
                 result.set(AckResult.CONFIRMED);
             });
         } catch (RuntimeException e) {
             return AckResult.STORAGE_FAILED;
         }
-        refresh(ack.roomId());
+        if (result.get() == AckResult.CONFIRMED) refresh(ack.roomId());
         return result.get();
     }
 
     @Override
     public RejectResult handleReject(RejectMessage reject) {
+        return onWriter(() -> doHandleReject(reject));
+    }
+
+    private RejectResult doHandleReject(RejectMessage reject) {
         if (reject == null) {
             return RejectResult.NOT_PENDING;
         }
@@ -495,39 +564,47 @@ public final class RoomBoardRepository implements BoardRepository {
 
     @Override
     public void clearFailedDrafts(String roomId) {
-        if (roomId == null) {
-            return;
-        }
-        try {
-            transactions.run(() -> dao.clearFailedDrafts(roomId));
-        } catch (RuntimeException e) {
-            return;
-        }
-        refresh(roomId);
+        if (roomId == null) return;
+        onWriter(() -> {
+            try {
+                transactions.run(() -> dao.clearFailedDrafts(roomId));
+                refresh(roomId);
+            } catch (RuntimeException failure) {
+                lastErrorMessage = "清理失败草稿失败：" + failure.getMessage();
+            }
+            return null;
+        });
     }
 
     // ------------------------------------------------------------ 同步层回灌
 
     @Override
     public void reportConnectionState(ConnectionState state) {
-        if (state == null) {
-            return;
-        }
-        connectionState = state;
-        if (state == ConnectionState.ERROR) {
-            lastErrorMessage = "同步会话已停止，正在重连";
-        } else if (state == ConnectionState.READY) {
-            lastErrorMessage = null;
-        }
-        String roomId = openRoomId;
-        if (roomId != null) {
-            refresh(roomId);
+        reportConnectionState(openRoomId, state);
+    }
+
+    @Override
+    public void reportConnectionState(String roomId, ConnectionState state) {
+        if (roomId == null || state == null) return;
+        synchronized (stateLock) {
+            if (!roomId.equals(openRoomId)) return;
+            connectionState = state;
+            if (state == ConnectionState.ERROR) {
+                lastErrorMessage = "同步会话已停止，正在重连";
+            } else if (state == ConnectionState.READY) {
+                lastErrorMessage = null;
+            }
+            RoomUiState current = latestRoomStates.get(roomId);
+            if (current == null) current = emptyUiState(roomId);
+            publishRoomState(new RoomUiState(roomId, state, current.initialized(),
+                    current.pendingCount(), current.failedDraftCount(), current.maxSeenCounter(),
+                    current.boardRevision(), lastErrorMessage));
         }
     }
 
     /** 释放后台线程（页面销毁或测试结束时用）。 */
     public void shutdown() {
-        io.shutdownNow();
+        if (io != BoardDatabase.WRITE_EXECUTOR) io.shutdownNow();
     }
 
     // ------------------------------------------------------------ 内部
@@ -579,25 +656,32 @@ public final class RoomBoardRepository implements BoardRepository {
     }
 
     private void readPendingUpdates(String roomId, List<BoardUpdate> outbox) {
-        transactions.run(() -> {
-            for (OutboxEntity entity : dao.outbox(roomId)) {
-                BoardUpdate update;
-                try {
-                    update = entity.toBoardUpdate();
-                } catch (RuntimeException e) {
-                    lastErrorMessage = "待发载荷损坏：" + entity.opId;
-                    continue;
-                }
-                BoardUpdate upgraded = upgradeLegacyStrokeIds(update);
-                if (upgraded != update) {
-                    upgraded = upgraded.withPayloadHash(payloadHashFunction.hash(upgraded));
-                    entity.payloadJson = OutboxEntity.encodePayload(upgraded);
-                    entity.payloadHash = upgraded.payloadHash();
-                    dao.upsertOutbox(entity);
-                }
-                outbox.add(upgraded);
+        for (OutboxEntity entity : dao.outbox(roomId)) {
+            BoardUpdate update = decodePending(entity);
+            if (update != null) outbox.add(update);
+        }
+    }
+
+    private BoardUpdate decodePending(OutboxEntity entity) {
+        try {
+            return entity.toBoardUpdate();
+        } catch (RuntimeException e) {
+            lastErrorMessage = "待发载荷损坏：" + entity.opId;
+            return null;
+        }
+    }
+
+    private void migrateLegacyOutbox(String roomId) {
+        for (OutboxEntity entity : dao.outbox(roomId)) {
+            BoardUpdate update = decodePending(entity);
+            if (update == null) continue;
+            BoardUpdate upgraded = upgradeLegacyStrokeIds(update);
+            if (upgraded != update) {
+                entity.payloadJson = OutboxEntity.encodePayload(upgraded);
+                entity.payloadHash = payloadHashFunction.hash(upgraded);
+                dao.upsertOutbox(entity);
             }
-        });
+        }
     }
 
     private static BoardUpdate upgradeLegacyStrokeIds(BoardUpdate update) {
@@ -692,17 +776,9 @@ public final class RoomBoardRepository implements BoardRepository {
         if (boardData != null) {
             boardData.postValue(new BoardSnapshot(roomId, revision, initialized, visible, localDeviceId));
         }
-        MutableLiveData<RoomUiState> roomData = roomStates.get(roomId);
-        if (roomData != null) {
-            roomData.postValue(new RoomUiState(
-                    roomId,
-                    connectionState,
-                    initialized,
-                    outbox.size(),
-                    failedDrafts.size(),
-                    maxSeenCounter,
-                    revision,
-                    lastErrorMessage));
+        synchronized (stateLock) {
+            publishRoomState(new RoomUiState(roomId, connectionState, initialized, outbox.size(),
+                    failedDrafts.size(), maxSeenCounter, revision, lastErrorMessage));
         }
         MutableLiveData<List<BoardUpdate>> outboxData = outboxes.get(roomId);
         if (outboxData != null) {
@@ -712,6 +788,12 @@ public final class RoomBoardRepository implements BoardRepository {
         if (draftData != null) {
             draftData.postValue(failedDrafts);
         }
+    }
+
+    private void publishRoomState(RoomUiState state) {
+        latestRoomStates.put(state.roomId(), state);
+        MutableLiveData<RoomUiState> data = roomStates.get(state.roomId());
+        if (data != null) data.postValue(state);
     }
 
     private RoomUiState emptyUiState(String roomId) {

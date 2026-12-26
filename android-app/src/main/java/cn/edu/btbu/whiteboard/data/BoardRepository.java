@@ -20,46 +20,7 @@ import cn.edu.btbu.whiteboard.data.model.SubmitResult;
 import java.util.Collection;
 import java.util.List;
 
-/**
- * 数据层对外的唯一门面：UI 只认这个接口，同步层只往这里回灌。
- *
- * <h2>四组职责（对应分工表 张01）</h2>
- * <ol>
- *   <li><b>观察房间与白板</b>：{@link #observeRoom}、{@link #observeBoard}、
- *       {@link #observeOutbox}、{@link #observeFailedDrafts}，都是 {@link LiveData}，
- *       订阅后自动刷新，UI 不用手动刷新。</li>
- *   <li><b>提交本地动作</b>：{@link #submitStroke}、{@link #submitErase}，
- *       异步执行、结果走 {@link SubmitCallback}（回调在主线程）。</li>
- *   <li><b>合并远端状态</b>：{@link #mergeRemoteUpdate}、{@link #applySnapshot}，
- *       由同步层在收到 UPDATE / SNAPSHOT 时调用。</li>
- *   <li><b>处理确认</b>：{@link #handleAck}、{@link #handleReject}，
- *       由同步层在收到 ACK / REJECT 时调用。</li>
- * </ol>
- *
- * <h2>三条铁律（写实现时不许破）</h2>
- * <ul>
- *   <li><b>先落库再报“已保存”</b>：{@link SubmitCallback} 只在事务提交后才回调；
- *       触摸渲染绝不等网络。</li>
- *   <li><b>ACK 只清 Outbox 并合入已确认</b>：绝不重新生成 opId，重复 ACK 幂等返回。</li>
- *   <li><b>REJECT 不改原操作内容</b>：把原件原样搬进失败草稿，用户改完用新 opId 重新提交。</li>
- * </ul>
- *
- * <h2>边界</h2>
- * <ul>
- *   <li>UI 不得直接调 DAO 或同步客户端；同步层不得直接改 UI 状态。</li>
- *   <li>模型类型全部来自 {@code data.model}（正式版与 {@code crdt-core} 对齐），
- *       不在这里另建同名字段不同的类。</li>
- *   <li>data 层不认识画布坐标系以外的任何 UI 概念（颜色是 ARGB int、坐标是 1000×1000 逻辑画布）。</li>
- * </ul>
- *
- * <h2>线程</h2>
- * 所有 {@code submit*} 方法<b>可以在主线程调用</b>，内部切后台执行；
- * {@link SubmitCallback} 保证在主线程回调。观察类方法返回的 {@link LiveData}
- * 可直接在主线程 {@code observe}。
- *
- * <p>当前可用实现：{@code cn.edu.btbu.whiteboard.data.memory.InMemoryBoardRepository}
- * （纯内存，供画布先联调）。正式实现将换成 Room 三表 + Outbox 事务。</p>
- */
+/** 提交本机操作、合并远端状态并提供画布与待发队列的可观察快照。 */
 public interface BoardRepository {
 
     /**
@@ -108,6 +69,10 @@ public interface BoardRepository {
 
     /** 解绑当前房间；之后的 submit 一律返回 {@code ROOM_NOT_OPEN}。 */
     void closeRoom();
+
+    default void closeRoom(String roomId) {
+        closeRoom();
+    }
 
     // ------------------------------------------------------------ 提交本地动作
 
@@ -182,6 +147,10 @@ public interface BoardRepository {
      * <p>UI 只读，不许自己推断；切房 / 重连时旧 epoch 的状态不应再写进来。</p>
      */
     void reportConnectionState(ConnectionState state);
+
+    default void reportConnectionState(String roomId, ConnectionState state) {
+        reportConnectionState(state);
+    }
 
     // ------------------------------------------------------------ 回调
 

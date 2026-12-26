@@ -3,9 +3,10 @@ package cn.edu.btbu.whiteboard.data.db;
 import androidx.annotation.NonNull;
 import androidx.room.ColumnInfo;
 import androidx.room.Entity;
+import androidx.room.Index;
 import androidx.room.ForeignKey;
 
-@Entity(tableName = "object_operation", primaryKeys = {"board_id", "counter", "device_id"},
+@Entity(tableName = "object_operation", indices = @Index({"board_id", "device_id", "counter"}), primaryKeys = {"board_id", "counter", "device_id"},
         foreignKeys = @ForeignKey(entity = FreeBoardEntity.class, parentColumns = "board_id",
                 childColumns = "board_id", onDelete = ForeignKey.CASCADE))
 public final class ObjectOperationEntity {

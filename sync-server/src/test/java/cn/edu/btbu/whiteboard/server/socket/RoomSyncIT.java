@@ -17,7 +17,7 @@ class RoomSyncIT extends BoardSocketFixture {
         UUID writer = UUID.randomUUID();
         String device = writer.toString();
         String elsewhere = UUID.randomUUID().toString();
-        try (Client peer = connect(); Client outsider = connect(); Client failing = connect()) {
+        try (Client peer = connect(room); Client outsider = connect(otherRoom); Client failing = connect(room)) {
             join(peer, room, ERASER);
             join(outsider, otherRoom, elsewhere);
             join(failing, room, device);
@@ -26,7 +26,7 @@ class RoomSyncIT extends BoardSocketFixture {
                 failing.assertClosedWithoutResponse(1011);
                 assertThat(savedCount(room)).isZero();
             }
-            try (Client pen = connect()) {
+            try (Client pen = connect(room)) {
                 assertThat(join(pen, room, device).path("strokes").size()).isZero();
                 String accepted = add(room, device, STROKE, 2);
                 pen.send(accepted);

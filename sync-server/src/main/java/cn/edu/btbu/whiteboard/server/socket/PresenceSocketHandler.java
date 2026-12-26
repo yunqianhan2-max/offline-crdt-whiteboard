@@ -6,7 +6,6 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 
 import cn.edu.btbu.whiteboard.core.RoomPresence;
-import cn.edu.btbu.whiteboard.server.room.RoomStore;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 import org.springframework.web.socket.CloseStatus;
@@ -19,10 +18,7 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 final class PresenceSocketHandler extends TextWebSocketHandler {
     private static final int CAPACITY = 48;
     private static final long LEASE = TimeUnit.SECONDS.toNanos(15);
-    private final RoomStore rooms;
     private final Map<Long, Map<String, Peer>> groups = new ConcurrentHashMap<>();
-
-    PresenceSocketHandler(RoomStore rooms) { this.rooms = rooms; }
 
     @Override public void afterConnectionEstablished(WebSocketSession session) throws IOException {
         session.setTextMessageSizeLimit(RoomPresence.FRAME_LIMIT);
@@ -30,7 +26,9 @@ final class PresenceSocketHandler extends TextWebSocketHandler {
             String query = session.getUri() == null ? "" : session.getUri().getQuery();
             if (query == null || !query.startsWith("room=")) throw new IllegalArgumentException();
             long room = RoomPresence.roomNumber(query.substring(5));
-            if (!rooms.isRootRoom(room)) throw new IllegalArgumentException();
+            if (!Long.valueOf(room).equals(session.getAttributes().get("authorizedRoom"))) {
+                throw new IllegalArgumentException("Room access denied");
+            }
             session.getAttributes().put("presenceRoom", room);
         } catch (IllegalArgumentException invalid) {
             session.close(CloseStatus.POLICY_VIOLATION);

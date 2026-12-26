@@ -32,6 +32,11 @@ class RoomObjectsIT extends BoardSocketFixture {
         String id = Long.toString(room), object = UUID.randomUUID().toString();
         ObjectDelta create = ObjectDelta.create(id, object, new VersionStamp(1, PEN), ObjectType.STICKY_NOTE,
                 Map.of(POSITION, new Position(12, 34), SIZE, new Size(100, 85), TEXT, "想法"));
+        try (Client peer = connect(room)) {
+            join(peer, room, ERASER);
+            assertThat(exchange(room, 0, create).statusCode()).isEqualTo(200);
+            assertThat(peer.receive().path("type").asString()).isEqualTo("OBJECTS_CHANGED");
+        }
         var initial = exchange(room, 0, create);
         assertThat(initial.statusCode()).isEqualTo(200);
         long cursor = json.readTree(initial.body()).get("cursor").asLong();
@@ -64,6 +69,7 @@ class RoomObjectsIT extends BoardSocketFixture {
         HttpRequest request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port
                         + "/api/rooms/" + room + "/objects/exchange"))
                 .timeout(java.time.Duration.ofSeconds(5)).header("Content-Type", "application/json")
+                .header("X-Whiteboard-Token", roomStore.accessToken(room))
                 .POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(new Push(cursor, ops)))).build();
         return http.send(request, HttpResponse.BodyHandlers.ofString());
     }

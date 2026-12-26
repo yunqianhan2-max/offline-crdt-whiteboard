@@ -22,6 +22,8 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
@@ -29,6 +31,7 @@ import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 import cn.edu.btbu.whiteboard.WhiteboardApp;
+import cn.edu.btbu.whiteboard.sync.RoomAccess;
 import cn.edu.btbu.whiteboard.data.db.BoardDatabase;
 import cn.edu.btbu.whiteboard.data.db.RoomEntity;
 import okhttp3.*;
@@ -41,6 +44,9 @@ import java.util.function.IntConsumer;
 
 final class BoardFiles {
     private static final int SIDE = 1000;
+    private static final long MAX_ARCHIVE_BYTES = 64L * 1024 * 1024;
+    private static final long MAX_PAGE_BYTES = 5L * 1024 * 1024;
+    private static final long ORPHAN_GRACE_MS = TimeUnit.DAYS.toMillis(1);
     private static final MediaType ZIP = MediaType.get("application/zip");
 
     record Page(String id, String revision) {}
@@ -76,7 +82,7 @@ final class BoardFiles {
         if (online) {
             RequestBody body = RequestBody.create(MediaType.get("application/json"),
                     new JSONObject().put("name", name).toString());
-            try (Response ignored = execute(new Request.Builder().url(canvas(room).addPathSegment("name").build())
+            try (Response ignored = execute(request().url(canvas(room).addPathSegment("name").build())
                     .put(body).build())) { }
         }
         prefs.edit().putString("name:" + room, name).apply();
@@ -108,12 +114,12 @@ final class BoardFiles {
 
     List<Page> refreshPages() throws Exception {
         JSONObject meta;
-        try (Response response = execute(new Request.Builder().url(canvas(room).build()).build())) {
+        try (Response response = execute(request().url(canvas(room).build()).build())) {
             meta = new JSONObject(response.body().string());
         }
         prefs.edit().putString("name:" + room, meta.isNull("name") ? null : meta.getString("name"))
                 .putLong("created:" + room, meta.getLong("createdAt")).apply();
-        Request request = new Request.Builder().url(canvas(room).addPathSegment("pages").build()).build();
+        Request request = request().url(canvas(room).addPathSegment("pages").build()).build();
         try (Response response = app.httpClient().newCall(request).execute()) {
             if (response.code() == 404) {
                 List<Page> known = cachedPages();
@@ -133,14 +139,14 @@ final class BoardFiles {
         HttpUrl url = visits().addPathSegment(visitId).build();
         JSONObject member = new JSONObject().put("nickname", profile.nickname()).put("avatar", profile.avatar());
         RequestBody body = RequestBody.create(MediaType.get("application/json"), member.toString());
-        try (Response response = execute(new Request.Builder().url(url).put(body).build())) {
+        try (Response response = execute(request().url(url).put(body).build())) {
             return Long.parseLong(response.body().string());
         }
     }
 
     JSONArray arrivals(long after) throws Exception {
         HttpUrl url = visits().addQueryParameter("after", Long.toString(after)).build();
-        try (Response response = execute(new Request.Builder().url(url).build())) {
+        try (Response response = execute(request().url(url).build())) {
             return new JSONArray(response.body().string());
         }
     }
@@ -158,26 +164,25 @@ final class BoardFiles {
                 Page page = manifest.get(i);
                 HttpUrl url = canvas(page.id()).addPathSegment("snapshot").build();
                 cn.edu.btbu.whiteboard.data.model.RoomSnapshot snapshot;
-                try (Response response = execute(new Request.Builder().url(url).build())) {
+                try (Response response = execute(request().url(url).build())) {
                     snapshot = cn.edu.btbu.whiteboard.sync.ProtocolCodec.decodeSnapshot(response.body().string());
                 }
                 var visible = new ArrayList<>(snapshot.strokes());
                 visible.removeIf(stroke -> snapshot.erasedStrokeIds().contains(stroke.strokeId()));
                 visible.sort(cn.edu.btbu.whiteboard.data.model.Stroke.drawingOrder());
-                Bitmap background = loadImage(page);
-                var render = new java.util.concurrent.FutureTask<Bitmap>(() -> {
-                    LocalInkView renderer = new LocalInkView(app, null);
-                    renderer.setBoardBackground(background);
-                    renderer.setStrokes(visible);
-                    return renderer.exportBoard();
-                });
-                new android.os.Handler(android.os.Looper.getMainLooper()).post(render);
-                Bitmap bitmap = render.get();
+                Bitmap bitmap = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888);
                 try {
-                    drawSharedObjects(page, new android.graphics.Canvas(bitmap));
+                    android.graphics.Canvas canvas = new android.graphics.Canvas(bitmap);
+                    Bitmap background = loadImage(page);
+                    try {
+                        InkCanvasRenderer.draw(canvas, background, visible, app.getColor(cn.edu.btbu.whiteboard.R.color.paper));
+                    } finally {
+                        if (background != null) background.recycle();
+                    }
+                    drawSharedObjects(page, canvas);
                     var sheet = pdf.startPage(new android.graphics.pdf.PdfDocument.PageInfo.Builder(SIDE, SIDE, i + 1).create());
                     try {
-                        sheet.getCanvas().drawBitmap(bitmap, null, new android.graphics.Rect(0, 0, SIDE, SIDE), null);
+                        sheet.getCanvas().drawBitmap(bitmap, 0, 0, null);
                     } finally { pdf.finishPage(sheet); }
                 } finally { bitmap.recycle(); }
             }
@@ -191,7 +196,7 @@ final class BoardFiles {
         boolean more;
         do {
             JSONObject body = new JSONObject().put("cursor", cursor).put("operations", new JSONArray());
-            Request request = new Request.Builder().url(canvas(page.id()).addPathSegments("objects/exchange").build())
+            Request request = request().url(canvas(page.id()).addPathSegments("objects/exchange").build())
                     .post(RequestBody.create(MediaType.get("application/json"), body.toString())).build();
             try (Response response = app.httpClient().newCall(request).execute()) {
                 // An older deployment can still export its v1 annotation pages.
@@ -233,11 +238,11 @@ final class BoardFiles {
         Bitmap cached = cachedImage(page);
         if (cached != null || !online || page.revision().equals("0")) return cached;
         HttpUrl url = canvas(page.id()).addPathSegment("background").addPathSegment(page.revision()).build();
-        try (Response response = execute(new Request.Builder().url(url).build())) {
+        try (Response response = execute(request().url(url).build())) {
             byte[] png = response.body().bytes();
             Bitmap image = BitmapFactory.decodeByteArray(png, 0, png.length);
             if (image == null) throw new IOException("底图无法解码");
-            save(pageImage(page), new ByteArrayInputStream(png));
+            save(pageImage(page), new ByteArrayInputStream(png), MAX_PAGE_BYTES);
             return image;
         }
     }
@@ -303,20 +308,26 @@ final class BoardFiles {
     private Addition addPages(File archive, boolean blank, IntConsumer progress) throws Exception {
         String batch = UUID.randomUUID().toString();
         if (online) {
-            if (archive.length() > 64L * 1024 * 1024) throw new IOException("导入内容超过 64 MiB，请拆分文件");
+            if (archive.length() > MAX_ARCHIVE_BYTES) throw new IOException("导入内容超过 64 MiB，请拆分文件");
             HttpUrl url = canvas(room).addPathSegment("pages").addPathSegment(batch)
                     .addQueryParameter("reuseFirst", Boolean.toString(!blank && canReuseFirst())).build();
             RequestBody body = RequestBody.create(ZIP, archive);
-            Request request = new Request.Builder().url(url)
+            Request request = request().url(url)
                     .post(progress == null ? body : trackUpload(body, progress)).build();
             // A whole document can take longer to store than a single background.
-            OkHttpClient upload = app.httpClient().newBuilder().writeTimeout(2, TimeUnit.MINUTES)
-                    .readTimeout(2, TimeUnit.MINUTES).build();
+            OkHttpClient upload = app.httpClient().newBuilder().writeTimeout(45, TimeUnit.SECONDS)
+                    .readTimeout(45, TimeUnit.SECONDS).callTimeout(60, TimeUnit.SECONDS)
+                    .retryOnConnectionFailure(false).build();
+            Call call = upload.newCall(request);
             Response receipt;
             try {
-                receipt = upload.newCall(request).execute();
-            } catch (IOException interrupted) {
-                // The server commits each batch once even if its first reply is lost.
+                receipt = call.execute();
+            } catch (IOException failure) {
+                if (call.isCanceled() || Thread.currentThread().isInterrupted()
+                        || !(failure instanceof java.net.SocketTimeoutException
+                        || failure instanceof java.net.SocketException
+                        || failure instanceof EOFException)) throw failure;
+                // Resend only transport failures, with the same server-side batch ID.
                 receipt = upload.newCall(request).execute();
             }
             try (Response response = receipt) {
@@ -366,10 +377,11 @@ final class BoardFiles {
         try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(new FileInputStream(archive)))) {
             int index = 0;
             while (index < pages.size() && !pages.get(index).id().equals(firstPageId)) index++;
+            long remaining = MAX_ARCHIVE_BYTES;
             ZipEntry entry;
             while (index < pages.size() && (entry = zip.getNextEntry()) != null
                     && !entry.getName().equals("complete")) {
-                save(pageImage(pages.get(index++)), zip);
+                remaining -= save(pageImage(pages.get(index++)), zip, Math.min(remaining, MAX_PAGE_BYTES));
             }
         } catch (IOException ex) {
             android.util.Log.w("BoardFiles", "Imported backgrounds can be recovered from the server", ex);
@@ -381,13 +393,14 @@ final class BoardFiles {
         List<Page> added = new ArrayList<>();
         try {
             try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(new FileInputStream(archive)))) {
+                long remaining = MAX_ARCHIVE_BYTES;
                 ZipEntry entry;
                 while ((entry = zip.getNextEntry()) != null && !entry.getName().equals("complete")) {
                     boolean replaceRoot = reuseFirst && added.isEmpty();
                     String id = replaceRoot ? room : room + ":page:" + UUID.randomUUID();
                     Page page = new Page(id, blank ? "0" : batch);
                     added.add(page);
-                    if (!blank) save(pageImage(page), zip);
+                    if (!blank) remaining -= save(pageImage(page), zip, Math.min(remaining, MAX_PAGE_BYTES));
                     if (replaceRoot) pages.set(0, page);
                     else pages.add(page);
                 }
@@ -421,6 +434,32 @@ final class BoardFiles {
         if (value.equals(prefs.getString(pagesKey(), null))) return;
         if (!prefs.edit().putString(pagesKey(), value).commit()) {
             throw new IOException("保存画布列表失败");
+        }
+        cleanupUnusedPages();
+    }
+
+    void cleanupUnusedPages() {
+        Set<String> referenced = new HashSet<>();
+        try {
+            for (var entry : prefs.getAll().entrySet()) {
+                if (entry.getKey().startsWith("pages:") && entry.getValue() instanceof String json) {
+                    for (Page page : parsePages(new JSONArray(json))) {
+                        referenced.add(pageImage(page).getBaseFile().getName());
+                    }
+                }
+            }
+        } catch (JSONException invalidManifest) {
+            return;
+        }
+        long cutoff = System.currentTimeMillis() - ORPHAN_GRACE_MS;
+        File[] candidates = app.getFilesDir().listFiles();
+        if (candidates == null) return;
+        for (File file : candidates) {
+            String name = file.getName();
+            if (name.startsWith("page-") && name.endsWith(".png") && file.lastModified() < cutoff
+                    && !referenced.contains(name)) {
+                new AtomicFile(file).delete();
+            }
         }
     }
 
@@ -527,6 +566,10 @@ final class BoardFiles {
                 .addPathSegment(id).addPathSegment("canvas");
     }
 
+    private Request.Builder request() {
+        return RoomAccess.scope(new Request.Builder(), room);
+    }
+
     private Response execute(Request request) throws IOException {
         Response response = app.httpClient().newCall(request).execute();
         requireSuccess(response);
@@ -559,11 +602,19 @@ final class BoardFiles {
         }
     }
 
-    private static void save(AtomicFile file, InputStream input) throws IOException {
+    private static long save(AtomicFile file, InputStream input, long limit) throws IOException {
         FileOutputStream out = file.startWrite();
         try {
-            copy(input, out);
+            long bytes = 0;
+            byte[] buffer = new byte[16384];
+            int count;
+            while ((count = input.read(buffer)) != -1) {
+                bytes += count;
+                if (bytes > limit) throw new IOException("页面解压内容超过大小上限");
+                out.write(buffer, 0, count);
+            }
             file.finishWrite(out);
+            return bytes;
         } catch (IOException ex) {
             file.failWrite(out);
             throw ex;

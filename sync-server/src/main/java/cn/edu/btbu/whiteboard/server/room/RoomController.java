@@ -26,13 +26,13 @@ public class RoomController {
     public ResponseEntity<RoomResponse> createRoom() {
         RoomResponse response = RoomResponse.from(rooms.createRoom());
         return ResponseEntity.created(URI.create("/api/rooms/by-code/" + response.roomCode()))
-                .body(response);
+                .header("Cache-Control", "no-store").body(response);
     }
 
     @GetMapping("/by-code/{code}")
     public ResponseEntity<?> findByCode(@PathVariable("code") String code) {
         return rooms.findByCode(code)
-                .<ResponseEntity<?>>map(room -> ResponseEntity.ok(RoomResponse.from(room)))
+                .<ResponseEntity<?>>map(room -> ResponseEntity.ok().header("Cache-Control", "no-store").body(RoomResponse.from(room)))
                 .orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
                         .body(new ErrorResponse("ROOM_NOT_FOUND", "Room code does not exist")));
     }
@@ -49,9 +49,9 @@ public class RoomController {
                 .body(new ErrorResponse("ROOM_CODE_UNAVAILABLE", "Could not allocate a room code; retry later"));
     }
 
-    public record RoomResponse(String roomId, String roomCode) {
+    public record RoomResponse(String roomId, String roomCode, String roomToken) {
         private static RoomResponse from(RoomStore.Room room) {
-            return new RoomResponse(Long.toString(room.roomId()), room.roomCode());
+            return new RoomResponse(Long.toString(room.roomId()), room.roomCode(), room.accessToken());
         }
     }
 

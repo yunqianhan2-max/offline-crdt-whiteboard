@@ -191,6 +191,32 @@ public final class FakeBoardDao implements BoardDao {
     }
 
     @Override
+    public List<String> findTombstoneIds(String roomId, List<String> strokeIds) {
+        List<String> found = new ArrayList<>();
+        for (String id : strokeIds) if (findTombstone(roomId, id) != null) found.add(id);
+        return found;
+    }
+
+    @Override
+    public void saveAckReceipt(cn.edu.btbu.whiteboard.data.db.AckReceiptEntity receipt) {
+        acknowledged.computeIfAbsent(receipt.roomId, id -> new java.util.HashSet<>()).add(receipt.opId);
+    }
+
+    private final java.util.Map<String, java.util.Set<String>> acknowledged = new java.util.HashMap<>();
+
+    @Override
+    public boolean isConfirmed(String roomId, String opId) {
+        if (acknowledged.getOrDefault(roomId, java.util.Collections.emptySet()).contains(opId)) return true;
+        for (StrokeEntity stroke : strokes(roomId)) {
+            if ((stroke.deviceId + ":" + stroke.counter).equals(opId)) return true;
+        }
+        for (StrokeTombstoneEntity tombstone : tombstones(roomId)) {
+            if (opId.equals(tombstone.erasedByOpId)) return true;
+        }
+        return false;
+    }
+
+    @Override
     public StrokeTombstoneEntity findTombstone(String roomId, String strokeId) {
         StrokeTombstoneEntity entity = tombstones.get(key(roomId, strokeId));
         return entity == null ? null : copy(entity);

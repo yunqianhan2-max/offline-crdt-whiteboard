@@ -21,22 +21,7 @@ import cn.edu.btbu.whiteboard.data.model.RoomSnapshot;
 import cn.edu.btbu.whiteboard.data.model.Stroke;
 import cn.edu.btbu.whiteboard.data.model.StrokePoint;
 
-/**
- * 张16 配套 · 同步消息的 JSON 编解码（<b>临时实现</b>）。
- *
- * <p>按 {@code docs/protocol.md} v1 和 {@code docs/fixtures/} 三份样例实现。
- * 正式版应由韩14 的 {@code crdt-core.SyncMessageCodec} 统一提供，
- * 本类只是把链路先跑通；届时只替换 {@code SyncClient} 的依赖，接口不变。</p>
- *
- * <p>关键约束（协议原文）：</p>
- * <ul>
- *   <li>每条消息含整数 {@code version: 1}、大写 {@code type}、字符串 {@code roomId}；</li>
- *   <li>{@code strokeId}/{@code deviceId} 是固定小写 UUID，{@code opId} 是「UUID:计数」；</li>
- *   <li>{@code points} 是 0–1000 的<b>整数</b>坐标对，编解码时四舍五入并夹到边界；</li>
- *   <li>ADD 内层 {@code stroke} 的 {@code deviceId}/{@code orderCounter} 必须等于外层；</li>
- *   <li>ACK <b>只有</b> {@code roomId} 和 {@code opId}（没有 payloadHash）。</li>
- * </ul>
- */
+/** 将 v1 同步消息转换为 Android 仓库所用的数据模型。 */
 public final class ProtocolCodec {
 
     public static final int VERSION = 1;

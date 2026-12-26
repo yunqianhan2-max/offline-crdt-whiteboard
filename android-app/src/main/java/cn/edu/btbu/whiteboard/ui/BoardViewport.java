@@ -21,6 +21,8 @@ public final class BoardViewport extends FrameLayout {
     }
 
     private final Map<BoardFiles.Page, LocalInkView> previews = new HashMap<>();
+    private final List<BoardFiles.Page> previewKeys = new ArrayList<>();
+    private final Map<BoardFiles.Page, Integer> positions = new HashMap<>();
     private List<BoardFiles.Page> pages = Collections.emptyList();
     private LocalInkView editor;
     private Listener listener;
@@ -50,6 +52,8 @@ public final class BoardViewport extends FrameLayout {
 
     void setPages(List<BoardFiles.Page> value, int selected) {
         pages = value;
+        positions.clear();
+        for (int i = 0; i < pages.size(); i++) positions.put(pages.get(i), i);
         active = selected;
         positionPages();
     }
@@ -133,8 +137,11 @@ public final class BoardViewport extends FrameLayout {
         offsetY = clampOffset(offsetY, (pages.size() - 1) * stride + side() - getHeight());
         int first = pageAt(offsetY);
         int last = pageAt(offsetY + getHeight());
-        for (BoardFiles.Page page : new ArrayList<>(previews.keySet())) {
-            if (!pages.subList(first, last + 1).contains(page) || page.equals(pages.get(active))) {
+        for (int i = previewKeys.size() - 1; i >= 0; i--) {
+            BoardFiles.Page page = previewKeys.get(i);
+            Integer index = positions.get(page);
+            if (index == null || index < first || index > last || index == active) {
+                previewKeys.remove(i);
                 LocalInkView view = previews.remove(page);
                 listener.hidePreview(view);
                 removeView(view);
@@ -149,6 +156,7 @@ public final class BoardViewport extends FrameLayout {
                 view = new LocalInkView(getContext(), null);
                 view.setEnabled(false);
                 previews.put(page, view);
+                previewKeys.add(page);
                 addView(view);
                 listener.showPreview(page, view);
             }

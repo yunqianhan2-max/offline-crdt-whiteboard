@@ -22,6 +22,7 @@ import cn.edu.btbu.whiteboard.core.InkPoint;
 import cn.edu.btbu.whiteboard.core.InkStroke;
 import cn.edu.btbu.whiteboard.core.SyncMessageCodec;
 import cn.edu.btbu.whiteboard.server.room.RoomService;
+import cn.edu.btbu.whiteboard.server.room.RoomStore;
 import cn.edu.btbu.whiteboard.server.store.BoardStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -46,6 +47,8 @@ public abstract class BoardSocketFixture {
     private int port;
     @Autowired
     protected RoomService rooms;
+    @Autowired
+    protected RoomStore roomStore;
     @Autowired
     protected BoardStore boards;
     @Autowired
@@ -79,8 +82,12 @@ public abstract class BoardSocketFixture {
                 List.of(new InkPoint(500, 500))));
     }
 
-    protected Client connect() throws Exception {
-        return new Client(http, URI.create("ws://127.0.0.1:" + port + "/ws/board"));
+    protected Client connect(long root) throws Exception {
+        return new Client(http, boardEndpoint(), root, roomStore.accessToken(root));
+    }
+
+    protected URI boardEndpoint() {
+        return URI.create("ws://127.0.0.1:" + port + "/ws/board");
     }
 
     protected int savedCount(long roomId) {
@@ -124,9 +131,10 @@ public abstract class BoardSocketFixture {
         private final StringBuilder currentMessage = new StringBuilder();
         private final WebSocket socket;
 
-        Client(HttpClient http, URI uri) throws Exception {
-            socket = http.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(5)).buildAsync(uri, this)
-                    .get(5, TimeUnit.SECONDS);
+        Client(HttpClient http, URI uri, long root, String token) throws Exception {
+            socket = http.newWebSocketBuilder().connectTimeout(Duration.ofSeconds(5))
+                    .header("X-Whiteboard-Room", Long.toString(root))
+                    .header("X-Whiteboard-Token", token).buildAsync(uri, this).get(5, TimeUnit.SECONDS);
         }
 
         public void send(String message) throws Exception {

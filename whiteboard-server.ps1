@@ -69,11 +69,20 @@ function Get-MySqlBin {
 $lock = [IO.File]::Open((Join-Path $state 'launcher.lock'), 'OpenOrCreate', 'ReadWrite', 'None')
 $originalPassword = $env:MYSQL_PWD
 $originalDbPassword = $env:WHITEBOARD_DB_PASSWORD
+$originalLocalState = $env:WHITEBOARD_LOCAL_STATE
 try {
     $server = Find-ManagedProcess 'app.pid' 'java.exe' $jar
     $db = Find-ManagedProcess 'mysql.pid' 'mysqld.exe' $dbDir
     if ($Stop) {
-        if ($server) { $server.Kill(); $server.WaitForExit() }
+        if ($server) {
+            $shutdownRequest = Join-Path $state "shutdown-$($server.Id).request"
+            [IO.File]::WriteAllText($shutdownRequest, '')
+            if (!$server.WaitForExit(45000)) {
+                $server.Kill()
+                $server.WaitForExit()
+            }
+            Remove-Item -LiteralPath $shutdownRequest -ErrorAction SilentlyContinue
+        }
         if ($db) {
             $bin = Get-MySqlBin
             $env:MYSQL_PWD = Read-LocalSecret 'shutdown'
@@ -142,6 +151,7 @@ try {
         } finally { Remove-Item -LiteralPath $bootstrap -ErrorAction SilentlyContinue; $env:MYSQL_PWD = $originalPassword }
     }
     $env:WHITEBOARD_DB_PASSWORD = $password
+    $env:WHITEBOARD_LOCAL_STATE = $state
     $serverLog = Join-Path $state 'server.log'
     $appArgs = @('-jar', ('"' + $jar + '"'), '--spring.profiles.active=local-mysql',
         "--server.address=$bindAddress", '--server.port=8080', '--spring.datasource.username=whiteboard',
@@ -155,5 +165,6 @@ try {
 } finally {
     $env:MYSQL_PWD = $originalPassword
     $env:WHITEBOARD_DB_PASSWORD = $originalDbPassword
+    $env:WHITEBOARD_LOCAL_STATE = $originalLocalState
     $lock.Dispose()
 }

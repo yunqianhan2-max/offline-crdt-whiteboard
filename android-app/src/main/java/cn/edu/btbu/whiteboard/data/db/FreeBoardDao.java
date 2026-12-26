@@ -9,7 +9,7 @@ import java.util.List;
 
 @Dao
 public interface FreeBoardDao {
-    @Query("SELECT * FROM free_board WHERE board_id NOT LIKE 'shared:%' ORDER BY last_opened_at DESC, board_id")
+    @Query("SELECT * FROM free_board WHERE is_shared = 0 ORDER BY last_opened_at DESC, board_id")
     LiveData<List<FreeBoardEntity>> observeBoards();
 
     @Query("SELECT * FROM free_board WHERE board_id = :id")

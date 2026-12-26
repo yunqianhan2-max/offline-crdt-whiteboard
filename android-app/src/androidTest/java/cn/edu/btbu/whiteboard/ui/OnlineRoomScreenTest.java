@@ -30,6 +30,7 @@ import cn.edu.btbu.whiteboard.core.ObjectWireCodec;
 import cn.edu.btbu.whiteboard.core.RoomPresence;
 import okhttp3.MediaType;
 import okhttp3.Request;
+import cn.edu.btbu.whiteboard.sync.RoomAccess;
 import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.WebSocket;
@@ -47,7 +48,7 @@ public final class OnlineRoomScreenTest {
         app.setServerBaseUrl(base);
         WebSocket peer = null;
         try {
-            JSONObject created = post(app, base + "/api/rooms", null);
+            JSONObject created = post(app, base + "/api/rooms", null, null);
             String room = created.getString("roomId");
             Intent intent = new Intent(app, LocalBoardActivity.class)
                     .putExtra(RoomActivity.EXTRA_ROOM_ID, room)
@@ -58,7 +59,7 @@ public final class OnlineRoomScreenTest {
                 String peerId = UUID.randomUUID().toString();
                 CountDownLatch usersExchanged = new CountDownLatch(1);
                 AtomicReference<Throwable> error = new AtomicReference<>();
-                peer = app.httpClient().newWebSocket(new Request.Builder()
+                peer = app.httpClient().newWebSocket(RoomAccess.scope(new Request.Builder(), room)
                         .url(base + "/ws/presence?room=" + room).build(), new WebSocketListener() {
                     @Override public void onOpen(WebSocket socket, Response response) {
                         socket.send(new RoomPresence(peerId, "测试协作者", 2, room, 460, 420,
@@ -94,7 +95,7 @@ public final class OnlineRoomScreenTest {
                     touch(surface, at, MotionEvent.ACTION_UP, x + 80, y + 20);
                 });
                 String endpoint = base + "/api/rooms/" + room + "/objects/exchange";
-                JSONArray changes = awaitOperations(app, endpoint, 1);
+                JSONArray changes = awaitOperations(app, endpoint, room, 1);
                 ObjectDelta added = operation(room, changes.getJSONObject(0));
                 assertEquals(ObjectDelta.Kind.CREATE_OBJECT, added.getKind());
                 assertEquals(ObjectType.RECTANGLE, added.getType());
@@ -104,7 +105,7 @@ public final class OnlineRoomScreenTest {
                     assertNotNull(button);
                     button.performClick();
                 });
-                changes = awaitOperations(app, endpoint, 2);
+                changes = awaitOperations(app, endpoint, room, 2);
                 assertEquals(Boolean.FALSE, operation(room, changes.getJSONObject(1)).getProperties()
                         .get(cn.edu.btbu.whiteboard.core.ObjectProperty.VISIBLE).getValue());
                 peer.close(1000, null);
@@ -121,10 +122,10 @@ public final class OnlineRoomScreenTest {
         return ObjectWireCodec.decode(room, row.getLong("counter"), row.getString("deviceId"), row.getString("payload"));
     }
 
-    private static JSONArray awaitOperations(WhiteboardApp app, String endpoint, int count) throws Exception {
+    private static JSONArray awaitOperations(WhiteboardApp app, String endpoint, String room, int count) throws Exception {
         long deadline = SystemClock.uptimeMillis() + 9000;
         do {
-            JSONArray operations = post(app, endpoint, new JSONObject().put("cursor", 0)
+            JSONArray operations = post(app, endpoint, room, new JSONObject().put("cursor", 0)
                     .put("operations", new JSONArray())).getJSONArray("operations");
             if (operations.length() >= count) return operations;
             SystemClock.sleep(100);
@@ -132,10 +133,12 @@ public final class OnlineRoomScreenTest {
         throw new AssertionError("Object edits did not reach the server");
     }
 
-    private static JSONObject post(WhiteboardApp app, String endpoint, JSONObject json) throws Exception {
+    private static JSONObject post(WhiteboardApp app, String endpoint, String room, JSONObject json) throws Exception {
         RequestBody body = json == null ? RequestBody.create(null, new byte[0])
                 : RequestBody.create(MediaType.get("application/json"), json.toString());
-        try (Response response = app.httpClient().newCall(new Request.Builder().url(endpoint).post(body).build()).execute()) {
+        Request.Builder request = new Request.Builder().url(endpoint).post(body);
+        if (room != null) RoomAccess.scope(request, room);
+        try (Response response = app.httpClient().newCall(request.build()).execute()) {
             if (!response.isSuccessful()) throw new IOException("HTTP " + response.code());
             return new JSONObject(response.body().string());
         }

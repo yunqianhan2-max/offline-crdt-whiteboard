@@ -3,9 +3,10 @@ package cn.edu.btbu.whiteboard.data.db;
 import androidx.annotation.NonNull;
 import androidx.room.ColumnInfo;
 import androidx.room.Entity;
+import androidx.room.Ignore;
 
 /**
- * 张06 · stroke_tombstone 表：已确认的擦除记号，复合主键 (roomId, strokeId)。
+ * stroke_tombstone 表：已确认的擦除记号，复合主键 (roomId, strokeId)。
  *
  * <p>擦除只加标记、不删原笔迹（2P-Set 思路），因此<b>标记可以先于笔迹到达</b>：
  * 先存 tombstone、后存旧 stroke，重读时旧笔依然隐藏。首版不清理、不复用编号。</p>
@@ -33,6 +34,7 @@ public class StrokeTombstoneEntity {
     public StrokeTombstoneEntity() {
     }
 
+    @Ignore
     public StrokeTombstoneEntity(@NonNull String roomId, @NonNull String strokeId,
                                  String erasedByOpId, long erasedAt) {
         this.roomId = roomId;

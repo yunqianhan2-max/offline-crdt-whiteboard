@@ -28,10 +28,12 @@ import cn.edu.btbu.whiteboard.core.ObjectWireCodec;
 public final class FreeBoardRepository {
     private final BoardDatabase db;
     private final FreeBoardDao dao;
+    private final android.util.LruCache<String, ObjectBoardState> sharedStates;
 
     public FreeBoardRepository(BoardDatabase db) {
         this.db = db;
         dao = db.freeBoardDao();
+        sharedStates = db.sharedObjectStates();
     }
 
     public static final class Edit {
@@ -57,7 +59,7 @@ public final class FreeBoardRepository {
     }
 
     public FreeBoardEntity create(String title, List<Edit> objects) {
-        return db.runInTransaction(() -> createInTransaction(title, objects));
+        return BoardDatabase.onWriter(() -> db.runInTransaction(() -> createInTransaction(title, objects)));
     }
 
     private FreeBoardEntity createInTransaction(String title, List<Edit> objects) {
@@ -69,13 +71,13 @@ public final class FreeBoardRepository {
     }
 
     public FreeBoardEntity duplicate(String id) {
-        return db.runInTransaction(() -> {
+        return BoardDatabase.onWriter(() -> db.runInTransaction(() -> {
             FreeBoardEntity source = dao.find(id);
             if (source == null) throw new IllegalStateException("Board is gone");
             List<Edit> copies = new ArrayList<>();
             for (BoardObject object : load(id).getVisibleObjects()) copies.add(Edit.copy(object));
             return createInTransaction(source.title + "（副本）", copies);
-        });
+        }));
     }
 
     public void rename(String id, String title) {
@@ -94,21 +96,38 @@ public final class FreeBoardRepository {
 
     public ObjectBoardState save(ObjectBoardState base, List<Edit> edits) {
         // Every local write allocates a higher counter in the same transaction as the insert.
-        return db.runInTransaction(() -> append(replay(base, dao.localOperationsAfter(
-                base.getRoomId(), base.getMaxSeenCounter())), edits));
+        return BoardDatabase.onWriter(() -> db.runInTransaction(() -> append(replay(base,
+                dao.localOperationsAfter(base.getRoomId(), base.getMaxSeenCounter())), edits)));
     }
 
     public void openShared(String key) {
         db.runInTransaction(() -> {
             if (dao.find(key) == null) {
-                dao.insert(new FreeBoardEntity(key, "联网白板", System.currentTimeMillis(), false));
+                FreeBoardEntity board = new FreeBoardEntity(key, "联网白板", System.currentTimeMillis(), false);
+                board.isShared = true;
+                dao.insert(board);
                 dao.saveCheckpoint(new SharedBoardCheckpoint(key, 0, 0));
             }
         });
     }
 
     public ObjectBoardState saveShared(String key, Edit edit) {
-        return db.runInTransaction(() -> append(load(key), Collections.singletonList(edit)));
+        return BoardDatabase.onWriter(() -> {
+            ObjectBoardState state = db.runInTransaction(
+                    () -> append(loadShared(key), Collections.singletonList(edit)));
+            sharedStates.put(key, state);
+            return state;
+        });
+    }
+
+    public ObjectBoardState loadShared(String key) {
+        return BoardDatabase.onWriter(() -> {
+            ObjectBoardState cached = sharedStates.get(key);
+            if (cached != null) return cached;
+            ObjectBoardState loaded = load(key);
+            sharedStates.put(key, loaded);
+            return loaded;
+        });
     }
 
     public record Transmission(long cursor, List<ObjectOperationEntity> pending) {}
@@ -133,8 +152,13 @@ public final class FreeBoardRepository {
 
     public ObjectBoardState receiveShared(String key, long cursor, long uploaded,
                                          List<ObjectOperationEntity> incoming) {
-        return db.runInTransaction(() -> {
-            ObjectBoardState current = load(key);
+        return BoardDatabase.onWriter(() -> receiveOnWriter(key, cursor, uploaded, incoming));
+    }
+
+    private ObjectBoardState receiveOnWriter(String key, long cursor, long uploaded,
+                                             List<ObjectOperationEntity> incoming) {
+        ObjectBoardState committed = db.runInTransaction(() -> {
+            ObjectBoardState current = loadShared(key);
             List<ObjectOperationEntity> missing = new ArrayList<>();
             for (ObjectOperationEntity row : incoming) {
                 if (!key.equals(row.boardId)) throw new IllegalArgumentException("Unexpected shared board");
@@ -152,6 +176,8 @@ public final class FreeBoardRepository {
                     Math.max(prior.uploaded, uploaded)));
             return state;
         });
+        sharedStates.put(key, committed);
+        return committed;
     }
 
     private ObjectBoardState append(ObjectBoardState state, List<Edit> edits) {

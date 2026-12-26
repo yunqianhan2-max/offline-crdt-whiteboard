@@ -49,7 +49,7 @@ final class OnlineRoomEditor implements OnlineRoomChrome.Host, RoomObjectLayer.H
         WhiteboardApp app = WhiteboardApp.from(activity);
         UserProfile profile = UserProfile.read(activity);
         presence = new RoomPresenceSession(app, room, page, profile, this::roster);
-        shared = new SharedRoomObjects(app, new SharedRoomObjects.Listener() {
+        shared = new SharedRoomObjects(app, room, new SharedRoomObjects.Listener() {
             @Override public void objects(ObjectBoardState state) {
                 objects.show(state);
                 refreshHistory();
@@ -88,6 +88,8 @@ final class OnlineRoomEditor implements OnlineRoomChrome.Host, RoomObjectLayer.H
         chrome.choose(initial);
         shared.selectPage(page);
     }
+
+    void refreshSharedObjects() { shared.retry(); }
 
     void upload(Integer percent) { chrome.upload(percent); }
     void background(boolean loading) { chrome.background(loading); }

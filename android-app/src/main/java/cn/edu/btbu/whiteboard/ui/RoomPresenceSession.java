@@ -21,6 +21,7 @@ import cn.edu.btbu.whiteboard.data.model.StrokePoint;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
+import cn.edu.btbu.whiteboard.sync.RoomAccess;
 import okhttp3.WebSocket;
 import okhttp3.WebSocketListener;
 
@@ -60,7 +61,7 @@ final class RoomPresenceSession {
         nickname = profile.nickname().isEmpty() ? "访客" : profile.nickname();
         avatar = Math.max(0, Math.min(7, profile.avatar()));
         client = app.httpClient().newBuilder().pingInterval(8, TimeUnit.SECONDS).build();
-        request = new Request.Builder().url(okhttp3.HttpUrl.get(app.serverBaseUrl()).newBuilder()
+        request = RoomAccess.scope(new Request.Builder(), room).url(okhttp3.HttpUrl.get(app.serverBaseUrl()).newBuilder()
                 .addPathSegments("ws/presence").addQueryParameter("room", room).build()).build();
     }
 

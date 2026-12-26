@@ -10,10 +10,13 @@ import cn.edu.btbu.whiteboard.core.BoardState;
 import cn.edu.btbu.whiteboard.core.InkDelta;
 import cn.edu.btbu.whiteboard.core.SyncMessageCodec;
 import cn.edu.btbu.whiteboard.server.store.BoardStore;
+import cn.edu.btbu.whiteboard.server.room.RoomStore;
+import cn.edu.btbu.whiteboard.server.room.RoomChange;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -27,9 +30,12 @@ class BoardSocketHandler extends TextWebSocketHandler {
     private final BoardStore boards;
     private final ConcurrentMap<String, Client> clients = new ConcurrentHashMap<>();
 
-    BoardSocketHandler(RoomTaskQueue rooms, BoardStore boards) {
+    private final RoomStore roomStore;
+
+    BoardSocketHandler(RoomTaskQueue rooms, BoardStore boards, RoomStore roomStore) {
         this.rooms = rooms;
         this.boards = boards;
+        this.roomStore = roomStore;
     }
 
     @Override
@@ -67,6 +73,10 @@ class BoardSocketHandler extends TextWebSocketHandler {
             // Retain the order of messages from this connection even if it joins another room.
             rooms.submit(roomId, () -> {
                 if (message.type == SyncMessageCodec.Type.JOIN) {
+                    Long root = roomStore.rootOf(roomId);
+                    if (root == null || !root.equals(session.getAttributes().get("authorizedRoom"))) {
+                        throw new IllegalArgumentException("Room access denied");
+                    }
                     join(client, roomId, message.deviceId);
                 } else {
                     update(client, roomId, message.update);
@@ -122,6 +132,26 @@ class BoardSocketHandler extends TextWebSocketHandler {
         }
     }
 
+    @TransactionalEventListener(fallbackExecution = true)
+    public void roomChanged(RoomChange change) {
+        boolean pageOnly = change.kind() == RoomChange.Kind.OBJECTS_CHANGED;
+        Long root = pageOnly ? null : roomStore.rootOf(change.room());
+        TextMessage message = new TextMessage(
+                "{\"version\":1,\"type\":\"%s\",\"roomId\":\"%d\"}"
+                        .formatted(change.kind().name(), change.room()));
+        for (Client client : clients.values()) {
+            if (pageOnly) {
+                send(client, change.room(), message);
+            } else if (root != null && root.equals(client.session.getAttributes().get("authorizedRoom"))) {
+                try {
+                    client.sendRoomNotice(message);
+                } catch (IOException | IllegalStateException failed) {
+                    disconnect(client.session, CloseStatus.SERVER_ERROR);
+                }
+            }
+        }
+    }
+
     @Override
     public void handleTransportError(WebSocketSession session, Throwable error) {
         log.debug("Board connection {} failed", session.getId(), error);
@@ -169,6 +199,10 @@ class BoardSocketHandler extends TextWebSocketHandler {
 
         synchronized boolean matches(long roomId, String deviceId) {
             return joinedRoomId == roomId && deviceId.equals(joinedDeviceId);
+        }
+
+        synchronized void sendRoomNotice(TextMessage message) throws IOException {
+            if (joinedRoomId != 0 && session.isOpen()) session.sendMessage(message);
         }
 
         synchronized void sendInRoom(long roomId, TextMessage message) throws IOException {

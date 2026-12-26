@@ -6,6 +6,7 @@ import org.json.JSONObject;
 import java.io.IOException;
 import java.util.Locale;
 import java.util.concurrent.Executor;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 import okhttp3.Call;
@@ -17,17 +18,7 @@ import okhttp3.RequestBody;
 import okhttp3.Response;
 import okhttp3.ResponseBody;
 
-/**
- * 张13 · 房间 REST 接口：建房 {@code POST /api/rooms}、按码查房
- * {@code GET /api/rooms/by-code/{code}}（字段与错误码对齐孙华为的 {@code RoomController}）。
- *
- * <p>成功返回 {@code {"roomId":"123","roomCode":"ABC234"}}；失败返回
- * {@code {"code":"ROOM_NOT_FOUND","message":"..."}}。客户端先本地校验房间码格式
- * （6 位、不含 {@code I/O/0/1}，与服务端正则一致），不合法就不发请求。</p>
- *
- * <p>线程：网络请求在 OkHttp 线程，结果统一交给构造时传入的执行器（Android 传主线程），
- * <b>回调保证在主线程</b>。</p>
- */
+/** 创建联网房间并按房间码查询，统一在指定执行器上交付结果。 */
 public final class RoomApi {
 
     /** 服务端房间码：6 位，去掉易混字符 I/O/0/1，大小写不敏感。 */
@@ -50,11 +41,19 @@ public final class RoomApi {
 
         private final String roomId;
         private final String roomCode;
+        private final String roomToken;
 
         public RoomInfo(String roomId, String roomCode) {
+            this(roomId, roomCode, null);
+        }
+
+        private RoomInfo(String roomId, String roomCode, String roomToken) {
             this.roomId = roomId;
             this.roomCode = roomCode;
+            this.roomToken = roomToken;
         }
+
+        public String roomToken() { return roomToken; }
 
         public String roomId() {
             return roomId;
@@ -105,9 +104,15 @@ public final class RoomApi {
     private final OkHttpClient client;
     private final String baseUrl;
     private final Executor callbackExecutor;
+    private final Consumer<RoomInfo> onRoom;
 
     public RoomApi(OkHttpClient client, String baseUrl, Executor callbackExecutor) {
+        this(client, baseUrl, callbackExecutor, room -> {});
+    }
+
+    public RoomApi(OkHttpClient client, String baseUrl, Executor callbackExecutor, Consumer<RoomInfo> onRoom) {
         this.client = client;
+        this.onRoom = onRoom;
         this.baseUrl = normalize(baseUrl);
         this.callbackExecutor = callbackExecutor;
     }
@@ -151,7 +156,9 @@ public final class RoomApi {
                 try (ResponseBody body = response.body()) {
                     String text = body == null ? "" : body.string();
                     if (response.isSuccessful()) {
-                        deliver(callback, parseRoom(text), null);
+                        RoomInfo room = parseRoom(text);
+                        onRoom.accept(room);
+                        deliver(callback, room, null);
                     } else {
                         deliver(callback, null, parseError(text, response.code()));
                     }
@@ -187,7 +194,11 @@ public final class RoomApi {
             if (roomId.trim().isEmpty() || roomCode.trim().isEmpty()) {
                 throw new JSONException("roomId/roomCode 为空");
             }
-            return new RoomInfo(roomId, roomCode);
+            String token = object.optString("roomToken", null);
+            if (token != null && !token.matches("[A-Za-z0-9_-]{43}")) {
+                throw new JSONException("房间凭证格式错误");
+            }
+            return new RoomInfo(roomId, roomCode, token);
         } catch (JSONException e) {
             throw new IllegalArgumentException("房间响应缺少 roomId/roomCode: " + e.getMessage(), e);
         }

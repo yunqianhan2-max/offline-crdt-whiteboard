@@ -3,6 +3,7 @@ package cn.edu.btbu.whiteboard.server.room;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.context.annotation.Profile;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -14,8 +15,12 @@ import org.springframework.web.server.ResponseStatusException;
 @RequestMapping("/api/rooms/{room}/visits")
 public class RoomVisitController {
     private final JdbcTemplate jdbc;
+    private final ApplicationEventPublisher events;
 
-    public RoomVisitController(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public RoomVisitController(JdbcTemplate jdbc, ApplicationEventPublisher events) {
+        this.jdbc = jdbc;
+        this.events = events;
+    }
 
     public record Member(String nickname, int avatar) {}
     public record Visit(long seq, String nickname, int avatar) {}
@@ -36,6 +41,7 @@ public class RoomVisitController {
                 INSERT INTO room_visit (room_id,visit_id,nickname,avatar) VALUES (?,?,?,?)
                 ON DUPLICATE KEY UPDATE visit_id=visit_id
                 """, room, id.toString(), member.nickname().trim(), member.avatar());
+        events.publishEvent(new RoomChange(room, RoomChange.Kind.VISITS_CHANGED));
         return jdbc.queryForObject("SELECT seq FROM room_visit WHERE room_id=? AND visit_id=?",
                 Long.class, room, id.toString());
     }

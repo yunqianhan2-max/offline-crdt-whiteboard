@@ -18,9 +18,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = 'offline-crdt-whiteboard'
-include 'crdt-core', 'android-app'
-
-// 服务端合入后也可以从根工程运行。
-if (file('sync-server/build.gradle').isFile() || file('sync-server/build.gradle.kts').isFile()) {
-    include 'sync-server'
-}
+include 'crdt-core', 'android-app', 'sync-server'

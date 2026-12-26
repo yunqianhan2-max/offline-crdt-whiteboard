@@ -39,6 +39,11 @@ public final class LocalBoardModel extends ViewModel {
     private Supplier<SyncClient> syncClientFactory;
     private Function<SyncClient, Runnable> networkMonitoringFactory;
     private Runnable detachNetworkMonitoring;
+    private java.util.function.Consumer<String> roomNotice;
+
+    void onRoomNotice(java.util.function.Consumer<String> listener) {
+        roomNotice = listener;
+    }
     private String roomId;
     private int pendingSubmissions;
     private boolean eraseInProgress;
@@ -81,6 +86,9 @@ public final class LocalBoardModel extends ViewModel {
         } else {
             roomState.setValue(new RoomUiState(roomId, ConnectionState.CONNECTING, false, 0, 0, 0, 0, null));
             syncClient = syncClientFactory.get();
+            syncClient.onRoomNotice(type -> {
+                if (roomNotice != null) roomNotice.accept(type);
+            });
             syncClient.open(roomId);
             if (networkMonitoringFactory != null) {
                 detachNetworkMonitoring = networkMonitoringFactory.apply(syncClient);
@@ -102,7 +110,7 @@ public final class LocalBoardModel extends ViewModel {
             syncClient.close();
             syncClient = null;
         }
-        repository.closeRoom();
+        repository.closeRoom(roomId);
     }
 
     LiveData<BoardSnapshot> observeBoard() {

@@ -38,7 +38,7 @@ public final class FreeBoardMigrationTest {
         String name = "migration-" + UUID.randomUUID() + ".db";
         try {
             try (SQLiteDatabase v1 = context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null)) {
-                createVersionOne(v1);
+                createVersion(v1, 1);
                 v1.execSQL("INSERT INTO room VALUES('42','ABCD23',1,17)");
                 v1.execSQL("INSERT INTO stroke VALUES('42','stroke','device',18,-1,6,'[[5,7]]',19)");
                 v1.execSQL("INSERT INTO stroke_tombstone VALUES('42','erased','device:20',20)");
@@ -94,6 +94,33 @@ public final class FreeBoardMigrationTest {
         }
     }
 
+    @Test public void versionThreeKeepsLocalAndSharedObjectHistoryAndAddsIndexes() throws Exception {
+        Context context = ApplicationProvider.getApplicationContext();
+        String name = "migration-v3-" + UUID.randomUUID() + ".db";
+        try {
+            try (SQLiteDatabase v3 = context.openOrCreateDatabase(name, Context.MODE_PRIVATE, null)) {
+                createVersion(v3, 3);
+                v3.execSQL("INSERT INTO free_board VALUES('local','本地',17,1)");
+                v3.execSQL("INSERT INTO free_board VALUES('shared:old:42','在线',18,0)");
+                v3.execSQL("INSERT INTO object_operation VALUES('shared:old:42',7,'device','payload')");
+                v3.execSQL("INSERT INTO shared_board_checkpoint VALUES('shared:old:42',13,7)");
+            }
+            BoardDatabase db = BoardDatabase.open(context, name);
+            try {
+                assertEquals("1", read(db, "SELECT favorite FROM free_board WHERE board_id='local'"));
+                assertEquals("0", read(db, "SELECT is_shared FROM free_board WHERE board_id='local'"));
+                assertEquals("1", read(db, "SELECT is_shared FROM free_board WHERE board_id='shared:old:42'"));
+                assertEquals("payload", db.freeBoardDao().operations("shared:old:42").get(0).payload);
+                assertEquals(13L, db.freeBoardDao().checkpoint("shared:old:42").cursor);
+                assertEquals("5", read(db, "SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name LIKE 'index_%'"));
+            } finally {
+                db.close();
+            }
+        } finally {
+            context.deleteDatabase(name);
+        }
+    }
+
     private static String read(BoardDatabase db, String sql) {
         try (Cursor cursor = db.getOpenHelper().getReadableDatabase().query(sql)) {
             assertTrue(cursor.moveToFirst());
@@ -101,10 +128,10 @@ public final class FreeBoardMigrationTest {
         }
     }
 
-    private static void createVersionOne(SQLiteDatabase db) throws Exception {
+    private static void createVersion(SQLiteDatabase db, int version) throws Exception {
         JSONObject schema;
         try (InputStream stream = InstrumentationRegistry.getInstrumentation().getContext().getAssets()
-                .open("cn.edu.btbu.whiteboard.data.db.BoardDatabase/1.json")) {
+                .open("cn.edu.btbu.whiteboard.data.db.BoardDatabase/" + version + ".json")) {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             byte[] buffer = new byte[4096];
             int count;

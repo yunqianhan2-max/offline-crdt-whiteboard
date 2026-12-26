@@ -9,19 +9,7 @@ import androidx.room.Transaction;
 
 import java.util.List;
 
-/**
- * 张09 · BoardDao：五张业务表（room / stroke / stroke_tombstone / outbox / device_meta）
- * 加失败草稿表的读写入口。
- *
- * <p>约定：</p>
- * <ul>
- *   <li>所有跨表写入必须由调用方放进 {@code runInTransaction}（见张12 的三个事务），
- *       这里只提供单表原子操作和一个 {@link #replaceConfirmed} 组合。</li>
- *   <li>观察类查询返回 {@link LiveData}，UI 直接订阅；写操作都在后台线程调用。</li>
- *   <li>清待发只按 (roomId, opId) 精准删除，<b>绝不</b>按房间整表删除，
- *       否则并发确认会把别人的待发也抹掉。</li>
- * </ul>
- */
+/** 画布数据库的单表操作和已确认快照替换事务。 */
 @Dao
 public interface BoardDao {
 
@@ -94,6 +82,18 @@ public interface BoardDao {
 
     @Query("SELECT * FROM stroke_tombstone WHERE room_id = :roomId AND stroke_id = :strokeId")
     StrokeTombstoneEntity findTombstone(String roomId, String strokeId);
+
+    @Query("SELECT stroke_id FROM stroke_tombstone WHERE room_id = :roomId AND stroke_id IN (:strokeIds)")
+    List<String> findTombstoneIds(String roomId, List<String> strokeIds);
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    void saveAckReceipt(AckReceiptEntity receipt);
+
+    @Query("SELECT EXISTS(SELECT 1 FROM ack_receipt WHERE room_id = :roomId AND op_id = :opId UNION ALL "
+            + "SELECT 1 FROM stroke WHERE room_id = :roomId "
+            + "AND device_id || ':' || counter = :opId UNION ALL "
+            + "SELECT 1 FROM stroke_tombstone WHERE room_id = :roomId AND erased_by_op_id = :opId)")
+    boolean isConfirmed(String roomId, String opId);
 
     @Query("DELETE FROM stroke_tombstone WHERE room_id = :roomId")
     void deleteTombstones(String roomId);

@@ -16,7 +16,8 @@
 
 ## 启动联网房间
 
-**使用团队公网服务。** 在 Android Studio 选择“协作白板”运行配置并点击 **Run**，App 默认连接 `https://47.76.151.230`。第一台设备点“创建联网房间”，另一台输入房间码并点“按码加入联网房间”。房间码只在创建它的服务上有效。
+**使用团队公网服务。** 在 Android Studio 选择“协作白板”运行配置并点击 **Run**，App 默认连接 `https://47.76.151.230`。第一台设备点“创建联网房间”，另一台输入房间码并点“按码加入联网房间”。房间码只在创建它的服务上有效。联机时客户端凭服务端签发的房间凭证访问画布。升级既有部署时，请先更新服务端和 Nginx 配置，再更新手机端。
+正式包使用 HTTPS。自建服务可在构建时指定 `-PwhiteboardServerUrl=https://白板服务域名`，由 Nginx 提供匹配该域名的受信任证书。
 
 **Windows 本机模拟器。** 安装 JDK 和 MySQL Server 8 后，在仓库根目录的 PowerShell 运行：
 
@@ -24,7 +25,7 @@
 .\whiteboard-server.ps1
 ```
 
-看到 `Whiteboard is ready` 后即可关闭终端。使用 `-PwhiteboardServerUrl=http://10.0.2.2:8080` 构建并安装模拟器调试包，再在 App 点“创建联网房间”或按码加入。脚本构建正式服务，在后台启动专用 MySQL（本机 `13316` 端口）和白板服务（本机 `8080` 端口）。首次运行会初始化数据库并生成仅当前 Windows 用户能解密的业务口令。数据和日志位于 `%LOCALAPPDATA%\BTBU\WhiteboardServer`。重启电脑后再运行同一条命令，原有房间仍可按码打开。MySQL 安装在自定义位置时可传 `-MySqlBin 'D:\MySQL\bin'`。
+看到 `Whiteboard is ready` 后即可关闭终端。使用 `-PwhiteboardServerUrl=http://10.0.2.2:8080` 构建并安装模拟器调试包，再在 App 点“创建联网房间”或按码加入。脚本构建正式服务，在后台启动专用 MySQL（本机 `13316` 端口）和白板服务（本机 `8080` 端口）。本机 Gradle 使用 JDK 21。首次运行会初始化数据库并生成仅当前 Windows 用户能解密的业务口令。数据和日志位于 `%LOCALAPPDATA%\BTBU\WhiteboardServer`。重启电脑后再运行同一条命令，原有房间仍可按码打开。MySQL 安装在自定义位置时可传 `-MySqlBin 'D:\MySQL\bin'`。
 
 可以用 `Invoke-RestMethod http://127.0.0.1:8080/healthz` 检查状态，成功时 `status` 为 `UP`。运行 `.\whiteboard-server.ps1 -Stop` 可停止这两个进程。更新服务端代码后，先停止再启动即可使用新版本。
 

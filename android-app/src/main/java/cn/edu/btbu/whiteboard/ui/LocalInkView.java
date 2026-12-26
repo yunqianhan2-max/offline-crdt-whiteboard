@@ -3,8 +3,6 @@ package cn.edu.btbu.whiteboard.ui;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Bitmap;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -57,8 +55,7 @@ public final class LocalInkView extends View {
     private int draftColor;
     private float draftWidth;
     // Opaque RGB values represent pens. Transparent black represents an ordered clear operation.
-    static final int PIXEL_ERASE = 0;
-    private final PorterDuffXfermode clearInk = new PorterDuffXfermode(PorterDuff.Mode.CLEAR);
+    static final int PIXEL_ERASE = InkCanvasRenderer.PIXEL_ERASE;
     private Bitmap background;
     private boolean pixelEraser;
     private float eraserDiameter = ERASER_RADIUS * 2;
@@ -160,7 +157,7 @@ public final class LocalInkView extends View {
         strokes = visible;
         finishedPaths.clear();
         for (Stroke stroke : strokes) {
-            finishedPaths.add(toPath(stroke.points()));
+            finishedPaths.add(InkCanvasRenderer.toPath(stroke.points()));
         }
         invalidate();
     }
@@ -169,19 +166,12 @@ public final class LocalInkView extends View {
         failedStrokes = drafts;
         failedPaths.clear();
         for (PendingStroke stroke : drafts) {
-            failedPaths.add(toPath(stroke.points()));
+            failedPaths.add(InkCanvasRenderer.toPath(stroke.points()));
         }
         invalidate();
     }
 
-    private static Path toPath(List<StrokePoint> points) {
-        Path path = new Path();
-        path.moveTo(points.get(0).x(), points.get(0).y());
-        for (int i = 1; i < points.size(); i++) {
-            path.lineTo(points.get(i).x(), points.get(i).y());
-        }
-        return path;
-    }
+
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
@@ -253,18 +243,11 @@ public final class LocalInkView extends View {
     }
 
     private void drawContent(Canvas canvas, boolean preview) {
-        if (background != null) {
-            RectF bounds = new RectF(0, 0, background.getWidth(), background.getHeight());
-            android.graphics.Matrix fit = new android.graphics.Matrix();
-            fit.setRectToRect(bounds, new RectF(0, 0, 1000, 1000), android.graphics.Matrix.ScaleToFit.CENTER);
-            paint.setColor(android.graphics.Color.WHITE);
-            paint.setFilterBitmap(true);
-            canvas.drawBitmap(background, fit, paint);
-        }
+        InkCanvasRenderer.drawBackground(canvas, background, paint);
         int layer = canvas.saveLayer(0, 0, 1000, 1000, null);
         for (int i = 0; i < strokes.size(); i++) {
             Stroke stroke = strokes.get(i);
-            drawInk(canvas, stroke.points(), finishedPaths.get(i), stroke.color(), stroke.width());
+            InkCanvasRenderer.drawInk(canvas, paint, stroke.points(), finishedPaths.get(i), stroke.color(), stroke.width());
         }
         if (!preview) {
             canvas.restoreToCount(layer);
@@ -273,35 +256,20 @@ public final class LocalInkView extends View {
         }
         for (int i = 0; i < failedStrokes.size(); i++) {
             PendingStroke stroke = failedStrokes.get(i);
-            drawInk(canvas, stroke.points(), failedPaths.get(i),
+            InkCanvasRenderer.drawInk(canvas, paint, stroke.points(), failedPaths.get(i),
                     stroke.color() == PIXEL_ERASE ? PIXEL_ERASE : ColorUtils.setAlphaComponent(stroke.color(), 115), stroke.width());
         }
         for (Map.Entry<PendingStroke, Path> entry : savingStrokes.entrySet()) {
             PendingStroke stroke = entry.getKey();
-            drawInk(canvas, stroke.points(), entry.getValue(), stroke.color(), stroke.width());
+            InkCanvasRenderer.drawInk(canvas, paint, stroke.points(), entry.getValue(), stroke.color(), stroke.width());
         }
         if (!draft.isEmpty()) {
-            drawInk(canvas, draft, draftPath,
+            InkCanvasRenderer.drawInk(canvas, paint, draft, draftPath,
                     draftUsesEraser && !pixelEraser ? eraserColor : draftColor,
                     draftWidth);
         }
         canvas.restore();
         if (objectLayer != null) objectLayer.draw(canvas, true);
-    }
-
-    private void drawInk(Canvas canvas, List<StrokePoint> points, Path path, int color, float width) {
-        paint.setXfermode(color == PIXEL_ERASE ? clearInk : null);
-        paint.setColor(color == PIXEL_ERASE ? android.graphics.Color.BLACK : color);
-        if (points.size() == 1) {
-            StrokePoint dot = points.get(0);
-            paint.setStyle(Paint.Style.FILL);
-            canvas.drawCircle(dot.x(), dot.y(), width / 2f, paint);
-        } else {
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(width);
-            canvas.drawPath(path, paint);
-        }
-        paint.setXfermode(null);
     }
 
     @Override

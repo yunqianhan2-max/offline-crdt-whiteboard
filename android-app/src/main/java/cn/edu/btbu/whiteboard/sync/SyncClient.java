@@ -27,12 +27,12 @@ import cn.edu.btbu.whiteboard.data.model.RejectResult;
 import cn.edu.btbu.whiteboard.data.model.RoomSnapshot;
 
 /**
- * 张16–张19 · 会话客户端：连接 → JOIN → 快照 → 补发，断线后按退避重连。
+ * 会话客户端：连接 → JOIN → 快照 → 补发，断线后按退避重连。
  *
  * <p>职责边界（方案 §1）：sync 只做协议与连接；落库全部走 {@link BoardRepository}，
  * 连接态通过 {@code reportConnectionState} 回灌，UI 只读 LiveData。</p>
  *
- * <h2>状态机（张19 加入重连）</h2>
+ * <h2>状态机</h2>
  * <pre>
  * IDLE → CONNECTING → SYNCING → READY
  *            ↑            │（失败/超时/缓冲溢出）
@@ -40,11 +40,11 @@ import cn.edu.btbu.whiteboard.data.model.RoomSnapshot;
  * 用户关房或网络监听调用 close() → IDLE / FAILED（不再自动重连）
  * </pre>
  *
- * <h2>张17：待发补发</h2>
+ * <h2>待发补发</h2>
  * 快照落库后订阅 {@code observeOutbox}，按 counter 升序补发，之后新操作即时发送；
  * 同会话每个 opId 只发一次，重连开新会话清空重发（服务端按 opId 幂等）。
  *
- * <h2>张19：超时与缓冲</h2>
+ * <h2>超时与缓冲</h2>
  * <ul>
  *   <li><b>快照超时</b>：JOIN 后 {@code snapshotTimeoutMillis} 内没收到可落库的快照 → 重连；</li>
  *   <li><b>ACK 超时</b>：发出待发后 {@code ackTimeoutMillis} 仍未清空 → 重连补发；</li>
@@ -70,6 +70,18 @@ public final class SyncClient implements AutoCloseable {
     private static final long MAX_BUFFERED_BYTES = 2L * 1024 * 1024;
     private static final long SNAPSHOT_TIMEOUT_MILLIS = 10_000L;
     private static final long ACK_TIMEOUT_MILLIS = 15_000L;
+
+    private java.util.function.Consumer<String> roomNotices = notice -> {};
+
+    public void onRoomNotice(java.util.function.Consumer<String> listener) {
+        roomNotices = listener;
+    }
+
+    private void notifyRoom(String type, int myEpoch) {
+        mainExecutor.execute(() -> {
+            if (isCurrent(myEpoch) && state == State.READY) roomNotices.accept(type);
+        });
+    }
 
     private final BoardRepository repository;
     private final SyncTransport transport;
@@ -159,7 +171,7 @@ public final class SyncClient implements AutoCloseable {
     }
 
     /**
-     * 张18：网络恢复时由 {@link NetworkMonitor} 调用——跳过退避立即重连。
+     * 网络恢复时由 {@link NetworkMonitor} 调用——跳过退避立即重连。
      * 已经 READY 时不打扰现有连接。
      */
     public void reconnectNow() {
@@ -190,7 +202,7 @@ public final class SyncClient implements AutoCloseable {
         transport.close();
         onHandler(() -> { });   // 让已排队的消息先落地
         handler.shutdownNow();
-        repository.reportConnectionState(ConnectionState.OFFLINE);
+        repository.reportConnectionState(roomId, ConnectionState.OFFLINE);
     }
 
     public State state() {
@@ -218,7 +230,7 @@ public final class SyncClient implements AutoCloseable {
         }
         sentOpIds.clear();
         repository.openRoom(roomId);
-        repository.reportConnectionState(ConnectionState.CONNECTING);
+        repository.reportConnectionState(roomId, ConnectionState.CONNECTING);
         transport.connect(wsUrl, new SyncTransport.Listener() {
             @Override
             public void onOpen() {
@@ -302,6 +314,12 @@ public final class SyncClient implements AutoCloseable {
                 case ProtocolCodec.TYPE_ERROR:
                     lastError = ProtocolCodec.decodeErrorMessage(text);
                     break;
+                case "OBJECTS_CHANGED":
+                case "PAGES_CHANGED":
+                case "ROOM_META_CHANGED":
+                case "VISITS_CHANGED":
+                    notifyRoom(type, myEpoch);
+                    break;
                 default:
                     // 未知类型按协议忽略，不打断会话。
                     break;
@@ -325,7 +343,8 @@ public final class SyncClient implements AutoCloseable {
             attempts = 0;
             state = State.READY;
         }
-        repository.reportConnectionState(ConnectionState.READY);
+        repository.reportConnectionState(roomId, ConnectionState.READY);
+        notifyRoom("RESYNC", myEpoch);
         replayBuffered(myEpoch);
         startFlushing();
     }
@@ -365,7 +384,7 @@ public final class SyncClient implements AutoCloseable {
         }
     }
 
-    // ------------------------------------------------------------ 张19：快照前缓冲
+    // ------------------------------------------------------------ 快照前缓冲
 
     private void bufferUpdate(String text, int myEpoch) {
         int bytes = text.getBytes(StandardCharsets.UTF_8).length;
@@ -409,7 +428,7 @@ public final class SyncClient implements AutoCloseable {
         }
     }
 
-    // ------------------------------------------------------------ 张17：补发待发
+    // ------------------------------------------------------------ 补发待发
 
     private void startFlushing() {
         final String currentRoom = roomId;
@@ -580,11 +599,11 @@ public final class SyncClient implements AutoCloseable {
         stopFlushing();
         clearBuffer();
         transport.close();
-        repository.reportConnectionState(ConnectionState.CONNECTING);
+        repository.reportConnectionState(roomId, ConnectionState.CONNECTING);
         if (reconnect) {
             scheduleReconnect();
         } else {
-            repository.reportConnectionState(ConnectionState.ERROR);
+            repository.reportConnectionState(roomId, ConnectionState.ERROR);
         }
     }
 

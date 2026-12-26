@@ -166,6 +166,20 @@ class RoomApiIT {
     }
 
     @Test
+    void issuesAStableCredentialForARoomCreatedBeforeTheAccessMigration() throws Exception {
+        String code = unusedCode();
+        long id = RoomStore.nextRoomId();
+        jdbc.update("INSERT INTO room (room_id, room_code) VALUES (?, ?)", id, code);
+        String lookup = "/api/rooms/by-code/" + code;
+        var first = get(lookup);
+        assertThat(first.statusCode()).isEqualTo(200);
+        JsonNode response = json.readTree(first.body());
+        assertThat(response.path("roomId").asString()).isEqualTo(Long.toString(id));
+        assertThat(response.path("roomToken").asString()).matches("[A-Za-z0-9_-]{43}");
+        assertThat(json.readTree(get(lookup).body())).isEqualTo(response);
+    }
+
+    @Test
     void createsAndFindsARoomUsingTheSameStringId() throws Exception {
         HttpResponse<String> created = http.send(request("/api/rooms")
                 .POST(HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
@@ -250,9 +264,29 @@ class RoomApiIT {
                 visible, deviceId, 7L, -2937041, 6.5f, List.of(new InkPoint(136, 192), new InkPoint(0, 1000))));
     }
 
+    @Test
+    void authorizesOnlyMatchingRoomCredentials() throws Exception {
+        RoomStore.Room first = rooms.createRoom();
+        RoomStore.Room other = rooms.createRoom();
+        String path = "/api/rooms/" + first.roomId() + "/canvas/snapshot";
+        var endpoint = URI.create("http://127.0.0.1:" + port + path);
+        var noToken = HttpRequest.newBuilder(endpoint).GET().build();
+        assertThat(http.send(noToken, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(401);
+        var wrongToken = HttpRequest.newBuilder(endpoint)
+                .header("X-Whiteboard-Token", other.accessToken()).GET().build();
+        assertThat(http.send(wrongToken, HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(403);
+        assertThat(get(path).statusCode()).isEqualTo(200);
+    }
+
     private HttpRequest.Builder request(String route) {
-        return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + route))
-                .timeout(Duration.ofSeconds(5));
+        var builder = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + route))
+                .timeout(java.time.Duration.ofSeconds(5));
+        var room = java.util.regex.Pattern.compile("^/api/rooms/([0-9]+)/").matcher(route);
+        if (room.find()) {
+            Long root = store.rootOf(Long.parseLong(room.group(1)));
+            if (root != null) builder.header("X-Whiteboard-Token", store.accessToken(root));
+        }
+        return builder;
     }
 
     private HttpResponse<String> get(String route) throws Exception {

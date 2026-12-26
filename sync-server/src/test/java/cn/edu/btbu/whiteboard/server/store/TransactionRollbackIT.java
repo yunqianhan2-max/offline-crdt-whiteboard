@@ -19,9 +19,9 @@ class TransactionRollbackIT extends BoardSocketFixture {
         UUID writer = UUID.randomUUID();
         String device = writer.toString();
         String original = add(room, device, STROKE, 7);
-        try (Client peer = connect()) {
+        try (Client peer = connect(room)) {
             join(peer, room, ERASER);
-            try (AutoCloseable failure = failLastWrite(writer, 7); Client pen = connect()) {
+            try (AutoCloseable failure = failLastWrite(writer, 7); Client pen = connect(room)) {
                 join(pen, room, device);
                 pen.send(original);
                 pen.assertClosedWithoutResponse(1011);
@@ -29,7 +29,7 @@ class TransactionRollbackIT extends BoardSocketFixture {
             assertThat(boards.loadSnapshot(room)).contains(BoardState.empty(Long.toString(room)));
             assertThat(savedCount(room)).isZero();
 
-            try (Client retry = connect()) {
+            try (Client retry = connect(room)) {
                 join(retry, room, device);
                 retry.send(original);
                 expectAck(retry, room, device, 7);
@@ -49,21 +49,21 @@ class TransactionRollbackIT extends BoardSocketFixture {
         String oversized = valid + " ".repeat(padding);
         assertThat(oversized.getBytes(StandardCharsets.UTF_8)).hasSize(SyncMessageCodec.MAX_UPDATE_BYTES + 1);
 
-        try (Client peer = connect()) {
+        try (Client peer = connect(room)) {
             join(peer, room, ERASER);
-            try (Client pen = connect()) {
+            try (Client pen = connect(room)) {
                 join(pen, room, PEN);
                 pen.send(invalidPoint);
                 pen.assertClosedWithoutResponse(1008);
             }
-            try (Client pen = connect()) {
+            try (Client pen = connect(room)) {
                 join(pen, room, PEN);
                 pen.send(oversized);
                 pen.assertClosedWithoutResponse(1008, 1009);
             }
             assertThat(boards.loadSnapshot(room)).contains(BoardState.empty(Long.toString(room)));
             assertThat(savedCount(room)).isZero();
-            try (Client pen = connect()) {
+            try (Client pen = connect(room)) {
                 join(pen, room, PEN);
                 pen.send(valid);
                 expectAck(pen, room, PEN, 7);

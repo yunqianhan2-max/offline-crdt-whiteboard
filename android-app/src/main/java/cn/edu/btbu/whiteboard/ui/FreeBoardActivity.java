@@ -82,7 +82,7 @@ public final class FreeBoardActivity extends ComponentActivity implements FreeCa
         List<BoardObject> content = exportContent();
         RectF area = exportMode == 1 ? exportArea : ObjectScene.bounds(content);
         if (content.isEmpty() || area == null || area.isEmpty()) {
-            showNotice(getString(R.string.export_empty));
+            android.widget.Toast.makeText(this, R.string.export_empty, android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
         boolean dark = exportDark;
@@ -403,7 +403,7 @@ public final class FreeBoardActivity extends ComponentActivity implements FreeCa
                     exportArea = range == 1 ? canvas.exportViewport() : null;
                     exportObjectId = range == 2 ? selectedId : null;
                     if (exportContent().isEmpty()) {
-                        showNotice(getString(R.string.export_empty));
+                        android.widget.Toast.makeText(this, R.string.export_empty, android.widget.Toast.LENGTH_SHORT).show();
                         return;
                     }
                     choices(getString(R.string.export_paper), new String[]{getString(R.string.light_paper), getString(R.string.current_theme)}, paper -> {

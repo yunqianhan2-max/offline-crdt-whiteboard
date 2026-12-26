@@ -21,7 +21,7 @@ class SnapshotHandoffIT extends BoardSocketFixture {
         InkDelta add = dot(room, PEN, 1, STROKE);
         InkDelta erase = InkDelta.erase(room, PEN, 2, List.of(STROKE));
 
-        try (Client writer = connect(); Client early = connect(); Client late = connect()) {
+        try (Client writer = connect(id); Client early = connect(id); Client late = connect(id)) {
             writer.joinWithSharedCodec(room, PEN);
             BoardState first = early.joinWithSharedCodec(room, ERASER);
             assertThat(first).isEqualTo(BoardState.empty(room));

@@ -6,6 +6,7 @@ import java.util.List;
 import cn.edu.btbu.whiteboard.core.ObjectDelta;
 import cn.edu.btbu.whiteboard.core.ObjectWireCodec;
 import org.springframework.context.annotation.Profile;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
@@ -22,8 +23,12 @@ import org.springframework.web.server.ResponseStatusException;
 public class RoomObjectsController {
     private static final int UPLOAD_LIMIT = 16, DOWNLOAD_LIMIT = 32;
     private final JdbcTemplate jdbc;
+    private final ApplicationEventPublisher events;
 
-    public RoomObjectsController(JdbcTemplate jdbc) { this.jdbc = jdbc; }
+    public RoomObjectsController(JdbcTemplate jdbc, ApplicationEventPublisher events) {
+        this.jdbc = jdbc;
+        this.events = events;
+    }
 
     public record Operation(String deviceId, long counter, String payload) {}
     public record Push(long cursor, List<Operation> operations) {}
@@ -50,7 +55,9 @@ public class RoomObjectsController {
         if (jdbc.queryForList(roomLookup, Long.class, room).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        for (ObjectDelta delta : deltas) accept(room, delta);
+        boolean changed = false;
+        for (ObjectDelta delta : deltas) changed |= accept(room, delta);
+        if (changed) events.publishEvent(new RoomChange(room, RoomChange.Kind.OBJECTS_CHANGED));
         List<Stored> stored = jdbc.query("""
                 SELECT seq, device_id, counter, payload FROM accepted_object_update
                 WHERE room_id=? AND seq>? ORDER BY seq LIMIT ?
@@ -68,7 +75,7 @@ public class RoomObjectsController {
         return new Exchange(cursor, more, outgoing);
     }
 
-    private void accept(long room, ObjectDelta delta) {
+    private boolean accept(long room, ObjectDelta delta) {
         String device = delta.getVersion().getDeviceId();
         long counter = delta.getVersion().getCounter();
         String payload = ObjectWireCodec.encode(delta);
@@ -77,7 +84,7 @@ public class RoomObjectsController {
                 """, String.class, room, device, counter);
         if (!existing.isEmpty()) {
             if (!existing.get(0).equals(payload)) throw new ResponseStatusException(HttpStatus.CONFLICT, "Operation differs");
-            return;
+            return false;
         }
         boolean create = delta.getKind() == ObjectDelta.Kind.CREATE_OBJECT;
         if (create && !jdbc.queryForList("""
@@ -89,5 +96,6 @@ public class RoomObjectsController {
                 INSERT INTO accepted_object_update (room_id,device_id,counter,object_id,is_create,payload)
                 VALUES (?,?,?,?,?,?)
                 """, room, device, counter, delta.getObjectId(), create, payload);
+        return true;
     }
 }

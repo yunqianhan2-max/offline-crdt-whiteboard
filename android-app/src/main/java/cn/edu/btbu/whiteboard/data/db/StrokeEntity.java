@@ -10,7 +10,7 @@ import cn.edu.btbu.whiteboard.data.model.Stroke;
 import cn.edu.btbu.whiteboard.data.model.StrokePoint;
 
 /**
- * 张05 · stroke 表：已确认笔迹，每笔一行，复合主键 (roomId, strokeId)。
+ * stroke 表：已确认笔迹，每笔一行，复合主键 (roomId, strokeId)。
  *
  * <p>点列以 JSON 存在 {@code points_json}（方案要求“JSON 点列”），
  * 读回时通过 {@link PointsCodec} 还原成不可变 {@link Stroke}。

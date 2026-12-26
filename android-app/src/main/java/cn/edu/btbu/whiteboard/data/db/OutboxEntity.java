@@ -3,6 +3,7 @@ package cn.edu.btbu.whiteboard.data.db;
 import androidx.annotation.NonNull;
 import androidx.room.ColumnInfo;
 import androidx.room.Entity;
+import androidx.room.Index;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -13,13 +14,13 @@ import cn.edu.btbu.whiteboard.data.model.OpType;
 import cn.edu.btbu.whiteboard.data.model.Stroke;
 
 /**
- * 张07 · outbox 表：已落库但还没收到 ACK 的操作，复合主键 (roomId, opId)。
+ * outbox 表：已落库但还没收到 ACK 的操作，复合主键 (roomId, opId)。
  *
  * <p>存的是<b>原始载荷</b>：重开 App 后读出来的 opId、内容、payloadHash 必须与当初发送的
  * 完全一致，否则服务端去重失效（方案 p4）。{@code retryCount / nextRetryAt} 供退避重试用，
  * 重试<b>只改这两个字段，绝不改载荷</b>。</p>
  */
-@Entity(tableName = OutboxEntity.TABLE, primaryKeys = {"room_id", "op_id"})
+@Entity(tableName = OutboxEntity.TABLE, indices = @Index({"room_id", "counter"}), primaryKeys = {"room_id", "op_id"})
 public class OutboxEntity {
 
     public static final String TABLE = "outbox";

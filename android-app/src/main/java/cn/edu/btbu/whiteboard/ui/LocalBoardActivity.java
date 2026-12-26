@@ -31,9 +31,6 @@ import cn.edu.btbu.whiteboard.WhiteboardApp;
 import cn.edu.btbu.whiteboard.data.model.ConnectionState;
 import cn.edu.btbu.whiteboard.data.model.RoomUiState;
 import cn.edu.btbu.whiteboard.databinding.ActivityLocalBoardBinding;
-import cn.edu.btbu.whiteboard.sync.OkHttpSyncTransport;
-import cn.edu.btbu.whiteboard.sync.SyncClient;
-import okhttp3.HttpUrl;
 
 public final class LocalBoardActivity extends ComponentActivity {
     private int penColor = Color.rgb(16, 28, 44);
@@ -115,6 +112,7 @@ public final class LocalBoardActivity extends ComponentActivity {
 
         files = new BoardFiles(app, roomId, online);
         connectedRoom = online;
+        if (online) app.rememberRoomCode(roomId, roomCode);
         pages = files.cachedPages();
         selectedPageId = pages.get(0).id();
         if (savedInstanceState != null) {
@@ -201,7 +199,7 @@ public final class LocalBoardActivity extends ComponentActivity {
 
         board = new ViewModelProvider(this).get(LocalBoardModel.class);
         if (online) {
-            board.bind(app.boardRepository(), selectedPageId, () -> createSyncClient(app),
+            board.bind(app.boardRepository(), selectedPageId, () -> app.createSyncClient(roomId),
                     app::attachNetworkMonitoring);
             onlineEditor = new OnlineRoomEditor(this, binding, board, roomId, roomCode,
                     selectedPageId, files.title(), browsing, penColor, (int) penWidth,
@@ -327,12 +325,6 @@ public final class LocalBoardActivity extends ComponentActivity {
         ClipboardManager clipboard = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
         clipboard.setPrimaryClip(ClipData.newPlainText(label, text));
         Toast.makeText(this, message, Toast.LENGTH_SHORT).show();
-    }
-
-    private static SyncClient createSyncClient(WhiteboardApp app) {
-        HttpUrl endpoint = HttpUrl.get(app.serverBaseUrl()).newBuilder()
-                .addPathSegments("ws/board").build();
-        return new SyncClient(app.boardRepository(), new OkHttpSyncTransport(), endpoint.toString());
     }
 
     private void renderConnection(RoomUiState state) {
@@ -618,25 +610,43 @@ public final class LocalBoardActivity extends ComponentActivity {
         super.onStart();
         if (files == null) return;
         files.observePages(pageObserver);
+        worker.execute(files::cleanupUnusedPages);
         if (!changingPages) updatePages(files.cachedPages(), selectedPageId);
         if (onlineEditor != null) onlineEditor.start();
         if (connectedRoom) {
-            UserProfile profile = UserProfile.read(this);
-            if (!profile.nickname().isEmpty()) visitPolling = visitWorker.scheduleWithFixedDelay(
-                    () -> pollVisits(profile), 0, 3, TimeUnit.SECONDS);
+            board.onRoomNotice(this::onRoomNotice);
+            onRoomNotice("RESYNC");
         }
-        if (connectedRoom) polling = worker.scheduleWithFixedDelay(() -> {
-            try {
-                List<BoardFiles.Page> updated = files.refreshPages();
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    showTitle();
-                    if (!changingPages) updatePages(updated, selectedPageId);
-                });
-            } catch (Exception ex) {
-                android.util.Log.d("BoardFiles", "Canvas refresh deferred", ex);
+    }
+
+    private void onRoomNotice(String notice) {
+        if ("RESYNC".equals(notice) || "OBJECTS_CHANGED".equals(notice)) {
+            if (onlineEditor != null) onlineEditor.refreshSharedObjects();
+        }
+        if ("RESYNC".equals(notice) || "PAGES_CHANGED".equals(notice) || "ROOM_META_CHANGED".equals(notice)) {
+            if (polling != null) polling.cancel(false);
+            polling = worker.schedule(this::refreshPages, 100, TimeUnit.MILLISECONDS);
+        }
+        if ("RESYNC".equals(notice) || "VISITS_CHANGED".equals(notice)) {
+            UserProfile profile = UserProfile.read(this);
+            if (!profile.nickname().isEmpty()) {
+                if (visitPolling != null) visitPolling.cancel(false);
+                visitPolling = visitWorker.schedule(() -> pollVisits(profile), 100, TimeUnit.MILLISECONDS);
             }
-        }, 0, 3, TimeUnit.SECONDS);
+        }
+    }
+
+    private void refreshPages() {
+        try {
+            List<BoardFiles.Page> updated = files.refreshPages();
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                showTitle();
+                if (!changingPages) updatePages(updated, selectedPageId);
+            });
+        } catch (Exception ex) {
+            android.util.Log.d("BoardFiles", "Canvas refresh deferred", ex);
+        }
     }
 
     private void pollVisits(UserProfile profile) {
@@ -665,6 +675,7 @@ public final class LocalBoardActivity extends ComponentActivity {
     }
 
     @Override protected void onStop() {
+        if (board != null) board.onRoomNotice(null);
         if (onlineEditor != null) onlineEditor.stop();
         if (files != null) files.removePageObserver(pageObserver);
         if (polling != null) polling.cancel(false);

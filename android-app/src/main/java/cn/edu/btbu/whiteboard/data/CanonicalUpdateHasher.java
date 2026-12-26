@@ -34,12 +34,20 @@ public final class CanonicalUpdateHasher implements PayloadHashFunction {
         }
     }
 
+    static StrokePoint wirePoint(StrokePoint point) {
+        return new StrokePoint(wireCoordinate(point.x()), wireCoordinate(point.y()), point.pressure());
+    }
+
+    private static int wireCoordinate(float coordinate) {
+        return Math.max(0, Math.min(InkPoint.CANVAS_SIZE, Math.round(coordinate)));
+    }
+
     private static InkDelta toDelta(BoardUpdate update) {
         if (update.type() == OpType.ADD) {
             Stroke stroke = update.stroke();
             List<InkPoint> points = new ArrayList<>(stroke.pointCount());
             for (StrokePoint point : stroke.points()) {
-                points.add(new InkPoint(Math.round(point.x()), Math.round(point.y())));
+                points.add(new InkPoint(wireCoordinate(point.x()), wireCoordinate(point.y())));
             }
             return InkDelta.add(update.roomId(), new InkStroke(stroke.strokeId(), stroke.deviceId(),
                     stroke.counter(), stroke.color(), stroke.width(), points));

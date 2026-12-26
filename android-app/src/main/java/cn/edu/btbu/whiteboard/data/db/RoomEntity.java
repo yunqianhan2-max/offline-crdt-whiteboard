@@ -3,9 +3,11 @@ package cn.edu.btbu.whiteboard.data.db;
 import androidx.annotation.NonNull;
 import androidx.room.ColumnInfo;
 import androidx.room.Entity;
+import androidx.room.Index;
+import androidx.room.Ignore;
 import androidx.room.PrimaryKey;
 
-@Entity(tableName = RoomEntity.TABLE)
+@Entity(tableName = RoomEntity.TABLE, indices = @Index({"initialized", "last_opened_at"}))
 public class RoomEntity {
 
     public static final String TABLE = "room";
@@ -27,6 +29,7 @@ public class RoomEntity {
     public RoomEntity() {
     }
 
+    @Ignore
     public RoomEntity(@NonNull String roomId, String roomCode, boolean initialized, long lastOpenedAt) {
         this.roomId = roomId;
         this.roomCode = roomCode;

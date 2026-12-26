@@ -12,9 +12,9 @@ class AckRecoveryIT extends BoardSocketFixture {
     void losingOneAckAndResendingTheSameOperationCreatesOneRecordAndOneBroadcast() throws Exception {
         long room = rooms.createRoom().roomId();
         String original = add(room, PEN, STROKE, 7);
-        try (Client peer = connect()) {
+        try (Client peer = connect(room)) {
             join(peer, room, ERASER);
-            try (Client first = connect()) {
+            try (Client first = connect(room)) {
                 join(first, room, PEN);
                 first.send(original);
                 // Test receiver discards this genuine ACK before the simulated outbox gets it.
@@ -22,7 +22,7 @@ class AckRecoveryIT extends BoardSocketFixture {
                 assertThat(peer.receive()).isEqualTo(json.readTree(original));
             }
 
-            try (Client retry = connect()) {
+            try (Client retry = connect(room)) {
                 JsonNode snapshot = join(retry, room, PEN);
                 assertThat(snapshot.path("strokes").size()).isOne();
                 retry.send(original);

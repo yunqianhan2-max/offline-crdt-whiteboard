@@ -90,6 +90,59 @@ public class RoomBoardRepositoryTest {
     }
 
     @Test
+    public void rejectsOversizedUpdatesWithoutWritingOutboxOrAdvancingCounter() {
+        openInitializedRoom();
+        var points = java.util.Collections.nCopies(8000, new cn.edu.btbu.whiteboard.data.model.StrokePoint(998, 999));
+        SubmitResult result = submit(new PendingStroke(-1, 4f, points));
+        assertEquals(SubmitResult.Status.TOO_LARGE, result.status());
+        assertEquals(0, dao.outboxCount(ROOM));
+        assertEquals(0, dao.anyDeviceMeta().maxSeenCounter);
+    }
+
+    @Test
+    public void countsPendingEraseTargetsAgainstRoomCapacity() {
+        openInitializedRoom();
+        List<String> targets = new ArrayList<>();
+        for (int i = 0; i < BoardLimits.MAX_ROOM_TOMBSTONES; i++) {
+            targets.add(new java.util.UUID(0, i).toString());
+        }
+        AtomicReference<SubmitResult> outcome = new AtomicReference<>();
+        repository.submitErase(ROOM, targets, outcome::set);
+        assertEquals(SubmitResult.Status.SAVED_LOCALLY, outcome.get().status());
+        int queued = dao.outboxCount(ROOM);
+        repository.submitErase(ROOM, java.util.Collections.singletonList(java.util.UUID.randomUUID().toString()),
+                outcome::set);
+        assertEquals(SubmitResult.Status.CAPACITY_EXCEEDED, outcome.get().status());
+        assertEquals(queued, dao.outboxCount(ROOM));
+    }
+
+    @Test
+    public void changesConnectionStateWithoutRepublishingBoard() {
+        openInitializedRoom();
+        var board = repository.observeBoard(ROOM);
+        var status = repository.observeRoom(ROOM);
+        var snapshot = board.getValue();
+        repository.reportConnectionState(cn.edu.btbu.whiteboard.data.model.ConnectionState.READY);
+        org.junit.Assert.assertSame(snapshot, board.getValue());
+        assertEquals(cn.edu.btbu.whiteboard.data.model.ConnectionState.READY, status.getValue().connectionState());
+        assertEquals(snapshot.revision(), status.getValue().boardRevision());
+    }
+
+    @Test
+    public void distinguishesDuplicateUnknownAndWrongRoomAcks() {
+        openInitializedRoom();
+        SubmitResult saved = submit(PendingStroke.dotOf(12.6f, 24.4f));
+        var confirmed = new AckMessage(ROOM, saved.opIds().get(0));
+        assertEquals(AckResult.CONFIRMED, repository.handleAck(confirmed));
+        assertEquals(AckResult.DUPLICATE, repository.handleAck(confirmed));
+        assertEquals(AckResult.NOT_PENDING, repository.handleAck(new AckMessage(ROOM, repository.deviceId() + ":9")));
+        assertEquals(AckResult.ROOM_MISMATCH, repository.handleAck(new AckMessage("missing", saved.opIds().get(0))));
+        var point = repository.observeBoard(ROOM).getValue().visibleStrokes().get(0).points().get(0);
+        assertEquals(13f, point.x(), 0f);
+        assertEquals(24f, point.y(), 0f);
+    }
+
+    @Test
     public void submitStroke_allocatesOpIdFromDeviceMetaAndWritesOutbox() {
         openInitializedRoom();
 
@@ -192,7 +245,7 @@ public class RoomBoardRepositoryTest {
 
     @Test
     public void legacyPendingStrokeAndErase_upgradeTogetherBeforeReplay() {
-        openInitializedRoom();
+        dao.upsertRoom(new cn.edu.btbu.whiteboard.data.db.RoomEntity(ROOM, null, true, 0L));
         String device = repository.deviceId();
         String addOpId = BoardLimits.opId(device, 1L);
         String eraseOpId = BoardLimits.opId(device, 2L);
@@ -208,6 +261,7 @@ public class RoomBoardRepositoryTest {
                 BoardUpdate.erase(ROOM, eraseOpId, 2L, Arrays.asList(addOpId, validTarget),
                         "old-erase-hash"), 124L));
 
+        repository.openRoom(ROOM);
         List<BoardUpdate> queued = repository.observeOutbox(ROOM).getValue();
         assertEquals(2, queued.size());
         BoardUpdate add = queued.get(0);

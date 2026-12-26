@@ -3,6 +3,7 @@ package cn.edu.btbu.whiteboard.data.db;
 import androidx.annotation.NonNull;
 import androidx.room.ColumnInfo;
 import androidx.room.Entity;
+import androidx.room.Index;
 
 import cn.edu.btbu.whiteboard.data.model.BoardUpdate;
 import cn.edu.btbu.whiteboard.data.model.FailedDraft;
@@ -15,7 +16,7 @@ import cn.edu.btbu.whiteboard.data.model.OpType;
  * {@code observeFailedDrafts} 都需要它——草稿必须能<b>强停重开后仍在</b>，
  * 所以落库，不留在内存。它<b>不参与同步、不进共享画布、不进状态摘要</b>。</p>
  */
-@Entity(tableName = FailedDraftEntity.TABLE, primaryKeys = {"room_id", "op_id"})
+@Entity(tableName = FailedDraftEntity.TABLE, indices = @Index({"room_id", "failed_at"}), primaryKeys = {"room_id", "op_id"})
 public class FailedDraftEntity {
 
     public static final String TABLE = "failed_draft";

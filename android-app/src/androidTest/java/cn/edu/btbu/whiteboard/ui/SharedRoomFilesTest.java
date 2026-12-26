@@ -36,6 +36,7 @@ public class SharedRoomFilesTest {
                 created = new JSONObject(response.body().string());
             }
             String room = created.getString("roomId");
+            app.rememberRoomCode(room, created.getString("roomCode"));
             BoardFiles peer = new BoardFiles(app, room, true);
             var intent = new android.content.Intent(app, LocalBoardActivity.class)
                     .putExtra(RoomActivity.EXTRA_ROOM_ID, room)
@@ -99,7 +100,9 @@ public class SharedRoomFilesTest {
             try (Response response = app.httpClient().newCall(new Request.Builder().url(base + "/api/rooms")
                     .post(RequestBody.create(null, new byte[0])).build()).execute()) {
                 assertEquals(201, response.code());
-                room = new JSONObject(response.body().string()).getString("roomId");
+                JSONObject created = new JSONObject(response.body().string());
+                room = created.getString("roomId");
+                app.rememberRoomCode(room, created.getString("roomCode"));
             }
             BoardFiles host = new BoardFiles(app, room, true);
             BoardFiles guest = new BoardFiles(app, room, true);
